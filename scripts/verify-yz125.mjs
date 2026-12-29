@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'vite';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -91,9 +91,11 @@ try {
   const data = await readFile('src/assets/glbmodel/bike/yamaha_yz_125.glb');
   const loader = new GLTFLoader();
   const {scene:root} = await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
-  assert.deepEqual(BIKES_DATABASE.map(b=>b.id).sort(),['fantasy_thunder_250','fantic_xxf_450','yamaha_yz_125']);
+  const assets = async folder => (await readdir('src/assets/glbmodel/'+folder))
+    .filter(name => name.endsWith('.glb')).map(name => name.slice(0,-4)).sort();
+  assert.deepEqual(BIKES_DATABASE.map(b=>b.id).sort(), (await assets('bike')).filter(id=>id!=='human_sample'));
   const { HELMETS_DATABASE } = await vite.ssrLoadModule('/src/game/Rider/HelmetConfig.ts');
-  assert.equal(HELMETS_DATABASE.length,4);
+  assert.deepEqual(HELMETS_DATABASE.map(h=>h.id).sort(),await assets('helmet'));
   const triangles = root.children.reduce((n,o) => n+o.geometry.index.count/3,0);
   assert.ok(triangles < 180000);
   const { YZRig } = await vite.ssrLoadModule('/src/game/YZRig.ts');

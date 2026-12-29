@@ -103,7 +103,8 @@ export async function loadBikeModel(
     : undefined;
 
   // All IK/contact anchors share bodyGroup's local space, including terrain tilt.
-  const rider = new StickRider(getRiderConfig(bikeId), config.color, !!rig);
+  const rider = new StickRider(getRiderConfig(bikeId), config.color, true);
+  await rider.ready;
   const riderGroup = rider.group;
   bodyGroup.add(riderGroup);
 

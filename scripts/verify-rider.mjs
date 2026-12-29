@@ -1,3 +1,4 @@
+import { verifyKit } from './rider-v2/verify.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import * as THREE from 'three';
@@ -49,4 +50,5 @@ try {
     console.log(`PASS ${id}: seat/grips/pegs stay attached through translation, roll, yaw and wheelie`);
   }
   console.log('PASS IK lengths, degenerate poles, unreachable contacts, no head, debug toggle and disposal');
+  await verifyKit(StickRider, RIDER_CONFIGS);
 } finally { await server.close(); }

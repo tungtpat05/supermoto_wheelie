@@ -1,10 +1,27 @@
-# Stick Rider and helmets
+# FOX Rider V2
 
-`BikeLoader` creates a `StickRider` for the existing selected bike and parents its
-group to `bodyGroup`. The rider solves its configured two-bone arm/leg pose in
-that local space. Moving/rotating the parent preserves all contact points,
-including during a wheelie or crash, without per-frame IK work or physics changes.
-The rider has no head geometry: `HelmetAnchor` contains the chosen helmet GLB.
+`BikeLoader` mounts a `StickRider` in bike space. Each player or replica gets its own
+skeleton and helmet anchor. Geometry and textures are shared. The GLB stores a
+bind pose and painted weights. `FoxRider.ts` solves IK every frame in Three.js.
+The neck ends inside the interchangeable helmet.
+
+## Rebuild the model
+
+From the repository root, use Python with numpy, scipy, opencv-python and Pillow,
+then Blender 5.3. Adjust the Blender path to your installation.
+
+```powershell
+python scripts/rider-v2/rebuild.py
+& D:\blender.exe -b --factory-startup --python-exit-code 1 -P scripts/rider-v2/export.py
+node scripts/verify-rider.mjs
+```
+
+The source is `src/assets/glbmodel/bike/human_sample.glb`. The loft cross sections
+and joint landmarks are fitted specifically to this scan in millimetres.
+The script transfers surface colour and normals to closed overlapping shells
+and reconstructs occluded areas. It generates a packed `artifacts/rider-v2/RiderV2.blend`
+and replaces `src/assets/glbmodel/rider/fox_rider_v2.glb`. Save hand edits separately
+before regenerating. The model uses metres in game.
 
 ## Fit a rider to a bike
 
@@ -16,15 +33,14 @@ They are not world coordinates or the GLB's quantized vertex coordinates.
 - `seat` positions the pelvis.
 - `leftHandlebar` / `rightHandlebar` position the hands.
 - `leftFootPeg` / `rightFootPeg` position the feet.
-- `torsoOffset` sets the spine's direction from the seat; `torsoLength` sets its length.
-- `helmetAnchorOffset` positions the helmet relative to the neck, in torso-oriented axes.
-- Bone lengths, `shoulderWidth`, `hipWidth` and `riderScale` override `RIDER_DEFAULTS`.
-  `riderScale` scales the body dimensions, **not** the bike contact coordinates.
+- The V2 skeleton supplies body proportions. The optional dimensions in
+  `RiderConfig.ts` apply to fallback markers while loading or in headless tests.
 
-Initial anchors are manually estimated starting values. Fine-tune them with debug markers;
-they are not claimed to be automatically extracted, exact attachment points.
-An unreachable configured limb stretches/compresses visually to keep contact;
-its debug contact marker turns orange. Adjust the target or bone lengths.
+Adjust these anchors for each model. Arm IK subtracts the rotated palm offset
+to locate the wrist. Leg IK solves from hip to knee to the sole contact on the peg.
+Each boot is weighted entirely to its Foot bone, which follows the shin. The toe
+drop is built into the mesh so the whole shell pivots around the peg. Beyond reach
+the solver extends the limb to maintain contact. Crashes release the handlebars.
 
 ## Debug
 
@@ -37,24 +53,21 @@ purple right peg, white helmet center. Debug markers render through the model.
 
 For a stationary side/front inspection, open `/scripts/rider-visual-check.html`
 on the development server. It supports bike/helmet selection, both sides, debug
-markers and a wheelie pose. The original wheel-effect check page remains separate.
+markers, lean, stand, crash tuck and wheelie poses. The original wheel-effect check page remains separate.
 
 ## Add or fit a helmet
 
 Put `.glb` files in `src/assets/glbmodel/helmet/`. Vite discovers them automatically;
 restart the development server after adding files if the option is not updated.
-The helmet ID is the filename without `.glb` (`adv`, `gao_do`, `spartan`, `star_war`).
+The helmet ID is the filename without `.glb` (for example `fox_mx_blue`).
 No bike GLB edits are needed.
 
-In `HelmetConfig.ts`, add a `HELMET_TRANSFORMS[id]` entry with:
+In `HelmetConfig.ts`, add an entry to `HELMET_TRANSFORMS`. The arguments are
+uniform scale, downward pitch in degrees, height offset in mm and forward offset
+in mm. Use FOX V1 Solid as the size reference and FOX MX Blue for the eye line.
 
 ```ts
-my_helmet: {
-  position: [0, 0, 0],
-  rotation: [0, 0, 0], // radians; +Z faces forward
-  scale: 1,
-  targetHeight: 0.28,
-}
+my_helmet: fitHelmet(1, 0, 0, 0),
 ```
 
 `HelmetLoader` centers the clone and fits its height to `targetHeight` (meters),
@@ -62,7 +75,7 @@ then applies `scale`, `rotation` and `position` relative to `HelmetAnchor`.
 Adjust the per-helmet rotation if its exported forward axis differs.
 
 Choose a helmet in the HUD's **HELMET** menu. `selectedHelmetId` is independent
-React state in `GameCanvas.tsx`; call `setSelectedHelmetId('spartan')` to change it
+React state in `GameCanvas.tsx`; call `setSelectedHelmetId('fox_mx_blue')` to change it
 in code. `DEFAULT_HELMET_ID` in `HelmetConfig.ts` chooses the initial helmet.
 Switching bikes preserves this state and reattaches the selected helmet to the new
 rider. Helmet loads are cached and request tokens discard stale load results.

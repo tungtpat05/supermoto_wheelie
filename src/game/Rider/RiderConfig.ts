@@ -34,23 +34,51 @@ export const RIDER_DEFAULTS = {
 
 export const RIDER_DEBUG_ENABLED = false; // development only; also available in the HUD
 
-// Starting poses, not automatically extracted attachment points.
-// Use the development markers to fine-tune these for your GLBs.
 export const RIDER_CONFIGS: Record<string, RiderBikeConfig> = {
   fantasy_thunder_250: {
-    seat: [0, 0.86, -0.15],
-    leftHandlebar: [0.28, 1.055, 0.15], rightHandlebar: [-0.28, 1.055, 0.15],
-    leftFootPeg: [0.18, 0.35, -0.12], rightFootPeg: [-0.18, 0.35, -0.12],
+    seat: [0, 0.845, -0.18],
+    leftHandlebar: [0.28, 1.055, 0.18], rightHandlebar: [-0.28, 1.055, 0.18],
+    leftFootPeg: [0.175, 0.365, -0.15], rightFootPeg: [-0.175, 0.365, -0.15],
   },
   fantic_xxf_450: {
-    seat: [0, 0.86, -0.14],
-    leftHandlebar: [0.28, 1.06, 0.145], rightHandlebar: [-0.28, 1.06, 0.145],
-    leftFootPeg: [0.18, 0.35, -0.13], rightFootPeg: [-0.18, 0.35, -0.13],
+    seat: [0, 0.845, -0.18],
+    leftHandlebar: [0.275, 1.054, 0.172], rightHandlebar: [-0.275, 1.054, 0.172],
+    leftFootPeg: [0.175, 0.385, -0.155], rightFootPeg: [-0.175, 0.385, -0.155],
+  },
+  honda_crf_250: {
+    seat: [0, 0.850, -0.16],
+    leftHandlebar: [0.345, 1.075, 0.230], rightHandlebar: [-0.345, 1.075, 0.230],
+    leftFootPeg: [0.185, 0.345, -0.144], rightFootPeg: [-0.185, 0.345, -0.144],
+  },
+  ktm_exc_450: {
+    seat: [0, 0.845, -0.18],
+    leftHandlebar: [0.300, 1.050, 0.200], rightHandlebar: [-0.300, 1.050, 0.200],
+    leftFootPeg: [0.175, 0.370, -0.142], rightFootPeg: [-0.175, 0.370, -0.142],
+  },
+  ktm_exc_f_450: {
+    seat: [0, 0.840, -0.18],
+    leftHandlebar: [0.310, 1.052, 0.220], rightHandlebar: [-0.310, 1.052, 0.220],
+    leftFootPeg: [0.172, 0.355, -0.140], rightFootPeg: [-0.172, 0.355, -0.140],
+  },
+  pink_thunder_23: {
+    seat: [0, 0.830, -0.18],
+    leftHandlebar: [0.330, 1.045, 0.200], rightHandlebar: [-0.330, 1.045, 0.200],
+    leftFootPeg: [0.175, 0.372, -0.158], rightFootPeg: [-0.175, 0.372, -0.158],
+  },
+  'sm-neon-graphic': {
+    seat: [0, 0.835, -0.18],
+    leftHandlebar: [0.300, 1.052, 0.210], rightHandlebar: [-0.300, 1.052, 0.210],
+    leftFootPeg: [0.165, 0.365, -0.120], rightFootPeg: [-0.165, 0.365, -0.120],
+  },
+  yamaha_dt_50: {
+    seat: [0, 0.830, -0.16],
+    leftHandlebar: [0.320, 1.045, 0.180], rightHandlebar: [-0.320, 1.045, 0.180],
+    leftFootPeg: [0.195, 0.388, -0.165], rightFootPeg: [-0.195, 0.388, -0.165],
   },
   yamaha_yz_125: {
-    seat: [0, 0.86, -0.15],
-    leftHandlebar: [0.28, 1.05, 0.15], rightHandlebar: [-0.28, 1.05, 0.15],
-    leftFootPeg: [0.18, 0.34, -0.12], rightFootPeg: [-0.18, 0.34, -0.12],
+    seat: [0, 0.832, -0.16],
+    leftHandlebar: [0.270, 1.057, 0.190], rightHandlebar: [-0.270, 1.057, 0.190],
+    leftFootPeg: [0.175, 0.365, -0.170], rightFootPeg: [-0.175, 0.365, -0.170],
   },
 };
 

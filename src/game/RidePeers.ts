@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { getBikeConfig } from './BikeConfigs';
+import { DEFAULT_HELMET_ID } from './Rider/HelmetConfig';
 import { loadBikeModel } from './BikeLoader';
 import { PhysicsEngine } from './PhysicsEngine';
 import type { SupermotoParts } from './SupermotoMesh';
@@ -22,7 +23,7 @@ class Replica {
     loadBikeModel(bike).then(async parts=>{
       this.bike = parts;
       if (this.disposed) { this.dispose(); return; }
-      await parts.rider.setHelmet('adv').catch(()=>{});
+      await parts.rider.setHelmet(DEFAULT_HELMET_ID).catch(()=>{});
       if (this.disposed) return;
       if (ghost) {
         const tint = this.tint = new T.MeshBasicMaterial({color:0x76e7ff,transparent:true,opacity:.24,depthWrite:false});
@@ -58,6 +59,7 @@ class Replica {
       const angle = pitch+Math.atan2(p.heightAt(x,z+.85)-y,1.7);
       parts.bikeGroup.position.set(x,y+.85*Math.sin(angle),z);
       parts.bodyGroup.rotation.set(-angle,yaw,roll,'YXZ');
+      parts.rider.poseArcade(pitch, roll, lean, stand, speed, dt);
     }
   }
 

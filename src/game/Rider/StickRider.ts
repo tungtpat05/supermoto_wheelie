@@ -1,142 +1,143 @@
-import { MotoSuit } from './MotoSuit';
-import { YZ125 } from '../YZ125';
 import * as THREE from 'three';
+import { YZ125 } from '../YZ125';
+import { FoxRider, type RiderSkillPose } from './FoxRider';
 import { solveTwoBoneIK } from './RiderIK';
 import { RIDER_DEBUG_ENABLED, RIDER_DEFAULTS, type RiderBikeConfig } from './RiderConfig';
 import { RiderDebug } from './RiderDebug';
 import { loadHelmet } from './HelmetLoader';
 
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
+export type { RiderSkillPose };
 
-interface CrashTransform {
-  object: THREE.Object3D;
-  ridePosition: THREE.Vector3;
-  rideRotation: THREE.Quaternion;
-  fallPosition: THREE.Vector3;
-  fallRotation: THREE.Quaternion;
-}
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export class StickRider {
   public readonly group = new THREE.Group();
   public readonly helmetAnchor = new THREE.Group();
   public readonly debug: RiderDebug | undefined;
-  private readonly boneGeometry = new THREE.CylinderGeometry(1, 1, 1, 8);
-  private readonly jointGeometry = new THREE.SphereGeometry(1, 10, 8);
-  private readonly bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x222225, roughness: 0.75 });
-  private readonly accentMaterial: THREE.MeshStandardMaterial;
+  public readonly ready: Promise<void>;
+
+  private readonly config: RiderBikeConfig;
+  private readonly contacts = {
+    pelvis: new THREE.Group(),
+    leftUpperArm: new THREE.Group(),
+    leftForearm: new THREE.Group(),
+    leftHand: new THREE.Group(),
+    rightUpperArm: new THREE.Group(),
+    rightForearm: new THREE.Group(),
+    rightHand: new THREE.Group(),
+    leftFoot: new THREE.Group(),
+    rightFoot: new THREE.Group(),
+  };
+
+  private fox: FoxRider | null = null;
+  private skillPose: RiderSkillPose | null = null;
   private helmetRequest = 0;
   private disposed = false;
   private attachedHelmetId = '';
   private crashBlend = 0;
-  private crashTransforms: CrashTransform[] = [];
+  private lastSpeed?: number;
+  private inertia = 0;
+  private poseState: {
+    pitch: number;
+    roll: number;
+    standing: number;
+    lean: number;
+    grips: THREE.Vector3[];
+  };
 
-  private suit?: MotoSuit;
-  private pose?: { yz: YZ125; pitch: number; roll: number; grips: THREE.Vector3[] };
-  ride(yz: YZ125, pitch: number, roll: number, grips: THREE.Vector3[]) {
-    this.pose = { yz, pitch, roll, grips };
-    this.suit?.pose(yz,pitch,roll,grips,0);
-  }
-
-  constructor(config: RiderBikeConfig, accentColor: string | number, dressed = false) {
+  constructor(config: RiderBikeConfig, _accentColor: string | number, _dressed = true) {
+    this.config = config;
     this.group.name = 'StickRider';
-    this.accentMaterial = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
     this.helmetAnchor.name = 'HelmetAnchor';
     this.group.add(this.helmetAnchor);
+
+    this.contacts.pelvis.name = 'Pelvis';
+    this.contacts.leftUpperArm.name = 'LeftUpperArm';
+    this.contacts.leftForearm.name = 'LeftForearm';
+    this.contacts.leftHand.name = 'LeftHand';
+    this.contacts.rightUpperArm.name = 'RightUpperArm';
+    this.contacts.rightForearm.name = 'RightForearm';
+    this.contacts.rightHand.name = 'RightHand';
+    this.contacts.leftFoot.name = 'LeftFoot';
+    this.contacts.rightFoot.name = 'RightFoot';
+    this.group.add(
+      this.contacts.pelvis,
+      this.contacts.leftUpperArm,
+      this.contacts.leftForearm,
+      this.contacts.leftHand,
+      this.contacts.rightUpperArm,
+      this.contacts.rightForearm,
+      this.contacts.rightHand,
+      this.contacts.leftFoot,
+      this.contacts.rightFoot,
+    );
+
+    this.poseState = {
+      pitch: 0,
+      roll: 0,
+      standing: 0,
+      lean: 0,
+      grips: [
+        new THREE.Vector3().fromArray(config.leftHandlebar),
+        new THREE.Vector3().fromArray(config.rightHandlebar),
+      ],
+    };
+
     this.debug = import.meta.env.DEV ? new RiderDebug(this.group) : undefined;
-    if (dressed) {
-      this.suit = new MotoSuit(this.helmetAnchor);
-      this.group.add(this.suit.group);
-      this.ride(new YZ125(),0,0,[config.leftHandlebar,config.rightHandlebar].map(v => new THREE.Vector3(...v)));
-    } else this.buildPose(config);
+    this.syncAnchors();
     this.debug?.setEnabled(RIDER_DEBUG_ENABLED);
-  }
 
-  private bone(name: string, from: THREE.Vector3, to: THREE.Vector3, radius: number, accent = false) {
-    const mesh = new THREE.Mesh(this.boneGeometry, accent ? this.accentMaterial : this.bodyMaterial);
-    mesh.name = name;
-    const direction = to.clone().sub(from);
-    mesh.position.copy(from).addScaledVector(direction, 0.5);
-    mesh.scale.set(radius, Math.max(0.0001, direction.length()), radius);
-    if (direction.lengthSq() > 0) mesh.quaternion.setFromUnitVectors(Y_AXIS, direction.normalize());
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.group.add(mesh);
-  }
-
-  private joint(name: string, position: THREE.Vector3, radius: number, accent = false) {
-    const mesh = new THREE.Mesh(this.jointGeometry, accent ? this.accentMaterial : this.bodyMaterial);
-    mesh.name = name;
-    mesh.position.copy(position);
-    mesh.scale.setScalar(radius);
-    mesh.castShadow = true;
-    this.group.add(mesh);
-  }
-
-  private buildPose(config: RiderBikeConfig) {
-    const dimensions = { ...RIDER_DEFAULTS, ...config };
-    const scale = dimensions.riderScale;
-    const pelvis = new THREE.Vector3().fromArray(config.seat);
-    const spine = new THREE.Vector3().fromArray(dimensions.torsoOffset).normalize();
-    const chest = pelvis.clone().addScaledVector(spine, dimensions.torsoLength * scale);
-    const neck = chest.clone().addScaledVector(spine, 0.06 * scale);
-    this.bone('Torso', pelvis, chest, 0.045 * scale);
-    this.bone('Neck', chest, neck, 0.028 * scale);
-    this.joint('Pelvis', pelvis, 0.055 * scale);
-
-    const leftHip = pelvis.clone().add(new THREE.Vector3(dimensions.hipWidth * scale / 2, 0, 0));
-    const rightHip = pelvis.clone().add(new THREE.Vector3(-dimensions.hipWidth * scale / 2, 0, 0));
-    const leftShoulder = chest.clone().add(new THREE.Vector3(dimensions.shoulderWidth * scale / 2, 0, 0));
-    const rightShoulder = chest.clone().add(new THREE.Vector3(-dimensions.shoulderWidth * scale / 2, 0, 0));
-    this.bone('Hip', leftHip, rightHip, 0.036 * scale, true);
-    this.bone('Shoulders', leftShoulder, rightShoulder, 0.030 * scale, true);
-    for (const side of ['Left', 'Right'] as const) {
-      const sign = side === 'Left' ? 1 : -1;
-      const shoulder = side === 'Left' ? leftShoulder : rightShoulder;
-      const hip = side === 'Left' ? leftHip : rightHip;
-      const hand = new THREE.Vector3().fromArray(side === 'Left' ? config.leftHandlebar : config.rightHandlebar);
-      const foot = new THREE.Vector3().fromArray(side === 'Left' ? config.leftFootPeg : config.rightFootPeg);
-      const arm = solveTwoBoneIK(shoulder, hand, dimensions.upperArmLength * scale,
-        dimensions.forearmLength * scale, new THREE.Vector3(sign, -0.25, -0.15));
-      const leg = solveTwoBoneIK(hip, foot, dimensions.thighLength * scale,
-        dimensions.shinLength * scale, new THREE.Vector3(sign * 0.2, 0, 1));
-      this.bone(`${side}UpperArm`, shoulder, arm.joint, 0.026 * scale);
-      this.bone(`${side}Forearm`, arm.joint, arm.end, 0.023 * scale);
-      this.bone(`${side}Thigh`, hip, leg.joint, 0.033 * scale);
-      this.bone(`${side}Shin`, leg.joint, leg.end, 0.028 * scale);
-      this.joint(`${side}Shoulder`, shoulder, 0.034 * scale, true);
-      this.joint(`${side}Elbow`, arm.joint, 0.029 * scale);
-      this.joint(`${side}Hand`, arm.end, 0.030 * scale, true);
-      this.joint(`${side}Knee`, leg.joint, 0.034 * scale);
-      this.joint(`${side}Foot`, leg.end, 0.035 * scale);
-      // Release the grips and bring elbows forward during a fall, so an extended
-      // elbow does not prop the entire rigid bike/rider assembly above the ground.
-      const tuckedHand = chest.clone().add(new THREE.Vector3(sign * .16, -.14, .12).multiplyScalar(scale));
-      const tuckedArm = solveTwoBoneIK(shoulder, tuckedHand, dimensions.upperArmLength * scale,
-        dimensions.forearmLength * scale, new THREE.Vector3(0, -.2, 1));
-      this.prepareCrashTransform(`${side}UpperArm`, shoulder, tuckedArm.joint);
-      this.prepareCrashTransform(`${side}Forearm`, tuckedArm.joint, tuckedArm.end);
-      this.prepareCrashTransform(`${side}Elbow`, tuckedArm.joint);
-      this.prepareCrashTransform(`${side}Hand`, tuckedArm.end);
-      this.debug?.setPoint(`${side}Handlebar`, hand, arm.reachable);
-      this.debug?.setPoint(`${side}FootPeg`, foot, leg.reachable);
+    if (typeof window !== 'undefined') {
+      this.ready = FoxRider.create(this.helmetAnchor).then(fox => {
+        if (this.disposed) {
+          fox.dispose();
+          return;
+        }
+        this.fox = fox;
+        this.group.add(fox.root);
+        this.applyPose();
+      }).catch(err => {
+        console.warn('FoxRider model failed to load:', err);
+      });
+    } else {
+      this.ready = Promise.resolve();
     }
-    // The helmet is the entire head: there is deliberately no head sphere/mesh.
-    const anchorOffset = new THREE.Vector3().fromArray(dimensions.helmetAnchorOffset).multiplyScalar(scale);
-    this.helmetAnchor.quaternion.setFromUnitVectors(Y_AXIS, spine);
-    this.helmetAnchor.position.copy(neck).add(anchorOffset.applyQuaternion(this.helmetAnchor.quaternion));
-    this.debug?.setPoint('Seat', pelvis);
-    this.debug?.setPoint('HelmetAnchor', this.helmetAnchor.position);
   }
 
-  private prepareCrashTransform(name: string, from: THREE.Vector3, to?: THREE.Vector3) {
-    const object = this.group.getObjectByName(name)!;
-    const fallPosition = from.clone();
-    const fallRotation = object.quaternion.clone();
-    if (to) {
-      fallPosition.add(to).multiplyScalar(.5);
-      fallRotation.setFromUnitVectors(Y_AXIS, to.clone().sub(from).normalize());
-    }
-    this.crashTransforms.push({ object, ridePosition: object.position.clone(),
-      rideRotation: object.quaternion.clone(), fallPosition, fallRotation });
+  // Filter load transfer in bike space without feeding pose back into physics.
+  private updateMotion(speed: number | undefined, dt: number) {
+    const acceleration = speed !== undefined && this.lastSpeed !== undefined && dt > 0 && dt < .2
+      ? (speed - this.lastSpeed) / dt : 0;
+    this.lastSpeed = speed;
+    const target = THREE.MathUtils.clamp(acceleration / 12, -1, 1);
+    this.inertia = speed === undefined ? 0 : THREE.MathUtils.damp(this.inertia, target, 8, dt);
+  }
+
+  public ride(yz: YZ125, pitch: number, roll: number, grips: THREE.Vector3[], speed?: number, dt = 0) {
+    this.updateMotion(speed, dt);
+    this.poseState.pitch = pitch;
+    this.poseState.roll = roll;
+    this.poseState.standing = yz.standing;
+    this.poseState.lean = yz.lean;
+    this.poseState.grips[0].copy(grips[0]);
+    this.poseState.grips[1].copy(grips[1]);
+    this.applyPose();
+  }
+
+  public poseArcade(pitch: number, roll: number, lean = 0, standing = 0, speed?: number, dt = 0) {
+    this.updateMotion(speed, dt);
+    this.poseState.pitch = pitch;
+    this.poseState.roll = roll;
+    this.poseState.lean = dt > 0 ? THREE.MathUtils.damp(this.poseState.lean, lean, 9, dt) : lean;
+    this.poseState.standing = dt > 0 ? THREE.MathUtils.damp(this.poseState.standing, standing, 6, dt) : standing;
+    this.poseState.grips[0].fromArray(this.config.leftHandlebar);
+    this.poseState.grips[1].fromArray(this.config.rightHandlebar);
+    this.applyPose();
+  }
+
+  public setSkillPose(skill: RiderSkillPose | null) {
+    this.skillPose = skill;
+    this.applyPose();
   }
 
   /** A bounded arm pose only; the rider remains attached to the falling bike. */
@@ -144,13 +145,90 @@ export class StickRider {
     blend = THREE.MathUtils.clamp(blend, 0, 1);
     if (blend === this.crashBlend) return;
     this.crashBlend = blend;
-    if (this.pose && this.suit) {
-      const { yz, pitch, roll, grips } = this.pose;
-      this.suit.pose(yz,pitch,roll,grips,blend);
+    this.applyPose();
+  }
+
+  private applyPose() {
+    if (!this.fox) return this.syncAnchors();
+    this.fox.pose(this.config, {
+      pitch: this.poseState.pitch,
+      roll: this.poseState.roll,
+      standing: this.poseState.standing,
+      lean: this.poseState.lean,
+      fall: this.crashBlend,
+      inertia: this.inertia,
+      grips: this.poseState.grips,
+      skill: this.skillPose,
+    }, this.contacts);
+    this.updateDebug();
+  }
+
+  private syncAnchors() {
+    const dimensions = { ...RIDER_DEFAULTS, ...this.config };
+    const scale = dimensions.riderScale;
+    const stand = this.poseState.standing * (1 - this.crashBlend);
+    const pelvis = this.contacts.pelvis.position.fromArray(this.config.seat);
+    pelvis.y += stand * 0.195;
+    pelvis.z += -this.poseState.lean * 0.075 + stand * 0.068;
+    if (this.skillPose?.pelvisOffset) pelvis.add(this.skillPose.pelvisOffset);
+
+    const spine = new THREE.Vector3().fromArray(dimensions.torsoOffset).normalize();
+    const chest = pelvis.clone().addScaledVector(spine, dimensions.torsoLength * scale);
+    const setSegment = (obj: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) => {
+      obj.position.copy(a).lerp(b, 0.5);
+      const dir = b.clone().sub(a);
+      if (dir.lengthSq() > 0) obj.quaternion.setFromUnitVectors(Y_AXIS, dir.normalize());
+    };
+
+    for (const side of ['Left', 'Right'] as const) {
+      const sign = side === 'Left' ? 1 : -1;
+      const shoulder = chest.clone().add(new THREE.Vector3(dimensions.shoulderWidth * scale * 0.5 * sign, 0, 0));
+      const grip = side === 'Left' ? this.poseState.grips[0] : this.poseState.grips[1];
+      const tucked = chest.clone().add(new THREE.Vector3(sign * 0.16, -0.14, 0.12).multiplyScalar(scale));
+      const handPos = grip.clone().lerp(tucked, this.crashBlend);
+      const arm = solveTwoBoneIK(
+        shoulder,
+        handPos,
+        dimensions.upperArmLength * scale,
+        dimensions.forearmLength * scale,
+        new THREE.Vector3(sign, -0.25, -0.15).lerp(new THREE.Vector3(0, -0.2, 1), this.crashBlend),
+      );
+      if (side === 'Left') {
+        setSegment(this.contacts.leftUpperArm, shoulder, arm.joint);
+        setSegment(this.contacts.leftForearm, arm.joint, arm.end);
+        this.contacts.leftHand.position.copy(arm.end);
+      } else {
+        setSegment(this.contacts.rightUpperArm, shoulder, arm.joint);
+        setSegment(this.contacts.rightForearm, arm.joint, arm.end);
+        this.contacts.rightHand.position.copy(arm.end);
+      }
     }
-    for (const pose of this.crashTransforms) {
-      pose.object.position.lerpVectors(pose.ridePosition, pose.fallPosition, blend);
-      pose.object.quaternion.slerpQuaternions(pose.rideRotation, pose.fallRotation, blend);
+
+    this.contacts.leftFoot.position.fromArray(this.config.leftFootPeg);
+    this.contacts.rightFoot.position.fromArray(this.config.rightFootPeg);
+
+    if (!this.fox) {
+      // Fallback HelmetAnchor transform prior to async FoxRider mount (and for headless Node SSR checks).
+      const neck = chest.clone().addScaledVector(spine, 0.06 * scale);
+      const anchorOffset = new THREE.Vector3().fromArray(dimensions.helmetAnchorOffset).multiplyScalar(scale);
+      this.helmetAnchor.quaternion.setFromUnitVectors(Y_AXIS, spine);
+      this.helmetAnchor.position.copy(neck).add(anchorOffset.applyQuaternion(this.helmetAnchor.quaternion));
+    }
+
+    this.updateDebug();
+  }
+
+  private updateDebug() {
+    if (this.debug?.group.visible) {
+      this.debug.setPoint('Seat', this.contacts.pelvis.position);
+      this.debug.setPoint('LeftHandlebar', this.contacts.leftHand.position, true);
+      this.debug.setPoint('RightHandlebar', this.contacts.rightHand.position, true);
+      this.debug.setPoint('LeftFootPeg', this.contacts.leftFoot.position, true);
+      this.debug.setPoint('RightFootPeg', this.contacts.rightFoot.position, true);
+      const headWorld = new THREE.Vector3();
+      this.helmetAnchor.getWorldPosition(headWorld);
+      this.group.worldToLocal(headWorld);
+      this.debug.setPoint('HelmetAnchor', headWorld);
     }
   }
 
@@ -175,12 +253,9 @@ export class StickRider {
     this.disposed = true;
     this.helmetRequest++;
     this.helmetAnchor.clear();
-    this.suit?.dispose();
+    this.fox?.dispose();
+    this.fox = null;
     this.debug?.dispose();
-    this.boneGeometry.dispose();
-    this.jointGeometry.dispose();
-    this.bodyMaterial.dispose();
-    this.accentMaterial.dispose();
     this.group.removeFromParent();
   }
 }

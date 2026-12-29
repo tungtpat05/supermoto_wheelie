@@ -11,11 +11,24 @@ const helmetFiles = import.meta.glob('../../assets/glbmodel/helmet/*.glb', {
   eager: true, query: '?url', import: 'default',
 }) as Record<string, string>;
 
+// HelmetLoader normalizes each unrotated GLB to 280 mm high. Match the
+// apparent size of V1 Solid and the eye line of MX Blue from that baseline.
+// Positive pitch lowers the chin. Offsets are in the rider's head space.
+function fitHelmet(scale: number, pitchDegrees: number, upMm: number, forwardMm: number): Partial<HelmetConfig> {
+  return {
+    scale,
+    rotation: [pitchDegrees * Math.PI / 180, 0, 0],
+    position: [0, upMm / 1000, forwardMm / 1000],
+  };
+}
+
 export const HELMET_TRANSFORMS: Record<string, Partial<HelmetConfig>> = {
-  adv: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
-  gao_do: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
-  spartan: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
-  star_war: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+  fox_mx_blue: fitHelmet(1.08, 0, 0, 0),
+  fox_v1_solid: fitHelmet(1, 11, 6, -7),
+  gao_do: fitHelmet(.92, 13, 11, -17),
+  orz: fitHelmet(.965, 14, 7, -3),
+  shoei_vfx: fitHelmet(.945, 22, 20, -2),
+  star_war: fitHelmet(.94, 13, 10, -7),
 };
 
 export const HELMETS_DATABASE = Object.entries(helmetFiles)

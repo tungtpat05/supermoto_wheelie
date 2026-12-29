@@ -57,7 +57,7 @@ export class BikeCrashPose {
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (materials.every(material => !material.visible || material.opacity === 0)) return;
       if (!object.geometry.attributes.position?.count) return;
-      this.supports.push({ mesh: object, points: geometrySupports(object.geometry) });
+      this.supports.push({ mesh: object, points: object instanceof THREE.SkinnedMesh ? [] : geometrySupports(object.geometry) });
     });
   }
 
@@ -69,9 +69,22 @@ export class BikeCrashPose {
     parts.bodyGroup.rotation.set(physics.bikeCrashRotation.x - slope,
       physics.yz?.heading ?? physics.bikeCrashRotation.y, physics.bikeCrashRotation.z, physics.yz ? 'YXZ' : 'XYZ');
     parts.bikeGroup.position.set(x, 0, z);
-    parts.bikeGroup.updateWorldMatrix(true, true);
+    // SkinnedMesh updates its inverse bind matrix in updateMatrixWorld.
+    parts.bikeGroup.updateWorldMatrix(true, false);
+    parts.bikeGroup.updateMatrixWorld(true);
     let supportHeight = -Infinity;
     for (const { mesh, points } of this.supports) {
+      // Bind-pose vertices would leave the bike floating on outstretched
+      // gloves when the rider tucks their arms. Sample the deformed kit.
+      if (mesh instanceof THREE.SkinnedMesh) {
+        const count = mesh.geometry.attributes.position.count;
+        const stride = Math.max(1, Math.ceil(count / 512));
+        for (let i = 0; i < count; i += stride) {
+          mesh.getVertexPosition(i, this.point).applyMatrix4(mesh.matrixWorld);
+          supportHeight = Math.max(supportHeight,
+            (physics.park ? 0 : physics.heightAt(this.point.x, this.point.z)) - this.point.y);
+        }
+      }
       for (const local of points) {
         this.point.copy(local).applyMatrix4(mesh.matrixWorld);
         supportHeight = Math.max(supportHeight,

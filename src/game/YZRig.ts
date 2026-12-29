@@ -94,6 +94,6 @@ export class YZRig {
     bike.position.set(x, rearHeight + RR*Math.cos(roll), z)
       .sub(this.rearOffset.applyQuaternion(this.rotation));
     this.grips.forEach((v,i) => v.copy(barEnds[i]).sub(STEM).applyQuaternion(this.stem.quaternion).add(STEM));
-    rider.ride(yz,pitch,roll,this.grips);
+    rider.ride(yz,pitch,roll,this.grips,speed,dt);
   }
 }

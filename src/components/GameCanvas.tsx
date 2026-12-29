@@ -534,6 +534,9 @@ export const GameCanvas: React.FC = () => {
             const wheelRotationSpeed = state.speed * delta * 2.4;
             currentBikeParts.frontWheel.rotation.x += wheelRotationSpeed;
             currentBikeParts.rearWheel.rotation.x += wheelRotationSpeed;
+            currentBikeParts.rider.poseArcade(state.pitch, state.roll,
+              Number(!!inputs.leanBack) - Number(!!inputs.leanForward),
+              Number(!!inputs.stand), state.speed, delta);
           }
         } else {
           crashPose.update(currentBikeParts, physics);
