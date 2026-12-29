@@ -11,5 +11,5 @@ export function terrainWear(x: number, z: number): number {
   const ruts = Math.exp(-(((Math.abs(track) - 1.5) / 0.85) ** 2));
   const clearing = Math.max(0, Math.sin(x * 0.026 + z * 0.016)
     * Math.cos(z * 0.021 - x * 0.013));
-  return Math.max(ruts * 0.94, Math.exp(-((track / 6) ** 2)) * 0.62, clearing ** 3);
+  return Math.max(Math.min(1,4.5-Math.abs(track)), ruts * 0.94, Math.exp(-((track / 6) ** 2)) * 0.62, clearing ** 3);
 }

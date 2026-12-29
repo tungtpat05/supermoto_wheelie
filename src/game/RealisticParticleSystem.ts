@@ -54,9 +54,9 @@ export class RealisticParticleSystem {
 
   private readonly up = new THREE.Vector3(0,1,0);
   public heading = 0;
-  private readonly flat: boolean;
-  constructor(scene: THREE.Scene, flat = false) {
-    this.flat = flat;
+  private readonly heightAt: typeof terrainHeight;
+  constructor(scene: THREE.Scene, flat: boolean | typeof terrainHeight = false) {
+    this.heightAt = typeof flat === 'function' ? flat : flat ? () => 0 : terrainHeight;
     this.scene = scene;
 
     // --- 1. Exhaust Particles Setup ---
@@ -437,7 +437,7 @@ export class RealisticParticleSystem {
           p.position.addScaledVector(p.velocity, delta);
 
           // Floor collision clamp
-          const floor = (this.flat ? 0 : terrainHeight(p.position.x, p.position.z)) + 0.05;
+          const floor = (this.heightAt(p.position.x, p.position.z)) + 0.05;
           if (p.position.y < floor) {
             p.position.y = floor;
             p.velocity.y *= -0.3;
@@ -483,7 +483,7 @@ export class RealisticParticleSystem {
           p.position.addScaledVector(p.velocity, delta);
 
           // Bounce off ground
-          const floor = (this.flat ? 0 : terrainHeight(p.position.x, p.position.z)) + 0.02;
+          const floor = (this.heightAt(p.position.x, p.position.z)) + 0.02;
           if (p.position.y < floor) {
             p.position.y = floor;
             p.velocity.y = Math.abs(p.velocity.y) * 0.45;

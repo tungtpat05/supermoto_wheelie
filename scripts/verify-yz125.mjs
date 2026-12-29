@@ -91,7 +91,9 @@ try {
   const data = await readFile('src/assets/glbmodel/bike/yamaha_yz_125.glb');
   const loader = new GLTFLoader();
   const {scene:root} = await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
-  assert.equal(root.children.length,6);
+  assert.deepEqual(BIKES_DATABASE.map(b=>b.id).sort(),['fantasy_thunder_250','fantic_xxf_450','yamaha_yz_125']);
+  const { HELMETS_DATABASE } = await vite.ssrLoadModule('/src/game/Rider/HelmetConfig.ts');
+  assert.equal(HELMETS_DATABASE.length,4);
   const triangles = root.children.reduce((n,o) => n+o.geometry.index.count/3,0);
   assert.ok(triangles < 180000);
   const { YZRig } = await vite.ssrLoadModule('/src/game/YZRig.ts');
@@ -99,7 +101,23 @@ try {
   const { getRiderConfig } = await vite.ssrLoadModule('/src/game/Rider/RiderConfig.ts');
   const { StuntPark } = await vite.ssrLoadModule('/src/game/StuntPark.ts');
   const park = new StuntPark();
-  park.update(0); park.update(5); park.dispose();
+  park.dispose();
+  const { RoadMarkers } = await vite.ssrLoadModule('/src/game/RoadMarkers.ts');
+  const { Scenery } = await vite.ssrLoadModule('/src/game/Scenery.ts');
+  for (const map of ['park','mountain','field']) {
+    for (const mode of ['slow','landing','slalom','ghost','free']) {
+      const markers = new RoadMarkers(map,mode);
+      markers.update(0); markers.update(5); markers.dispose();
+    }
+    if (map !== 'park') {
+      const view = new Scenery(map);
+      for (const z of [0,500,12000,-10,0]) {
+        view.update(z);
+        assert.equal(view.group.children.length,9);
+      }
+      view.dispose();
+    }
+  }
   const r = new StickRider(getRiderConfig(config.id),config.color,true);
   const body = new T.Group(), bike = new T.Group();
   bike.add(body); body.add(root,r.group);
@@ -108,6 +126,23 @@ try {
   const rig = new YZRig(root,body);
   const p = create();
   const tmp = new T.Vector3();
+  p.speed = 10; p.steering = .7; p.yz.fork = .03; p.yz.shock = .02;
+  rig.update(0,p,p.yz,bike,body,r);
+  bike.updateMatrixWorld(true);
+  for (const [side, wheel] of [['Front',rig.front],['Rear',rig.rear]]) {
+    const disc = body.getObjectByName(side+'Disc');
+    const brake = body.getObjectByName(side+'Caliper');
+    assert.equal(disc.parent,wheel);
+    assert.equal(brake.parent,wheel.parent);
+    const rotorPose = disc.matrixWorld.clone(), fixedPose = brake.matrixWorld.clone();
+    rig.update(.08,p,p.yz,bike,body,r);
+    bike.updateMatrixWorld(true);
+    assert.ok(!disc.matrixWorld.equals(rotorPose));
+    assert.ok(brake.matrixWorld.equals(fixedPose));
+    const center = new T.Box3().setFromObject(disc,true).getCenter(new T.Vector3());
+    assert.ok(center.distanceTo(wheel.localToWorld(new T.Vector3(side==='Front'?.056:-.056,0,0))) < .0001);
+  }
+  p.steering = p.yz.fork = p.yz.shock = 0;
   let largest = 0;
   for(const pitch of [0,.3,.6,Math.PI/4,1,1.3]) {
     p.pitch = pitch; p.speed = 12; p.yz.shock = pitch * .022;

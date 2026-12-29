@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { terrainHeight } from './SteppeTerrain';
 import type { YZ125 } from './YZ125';
 import type { PhysicsEngine } from './PhysicsEngine';
 import type { StickRider } from './Rider/StickRider';
@@ -9,7 +8,7 @@ const REAR = new V(0,.288,-.604);
 const FRONT = new V(0,.292,.651);
 const PIVOT = new V(0,.406,-.164);
 const STEM = new V(0,.86,.369);
-const RAKE = new V(0,1,-.465).normalize();
+const RAKE = new V(0,1,-.505).normalize();
 const RR = .289, RF = .301;
 const barEnds = [new V(.27,1.057,.19), new V(-.27,1.057,.19)];
 
@@ -31,9 +30,6 @@ export class YZRig {
   private arm: T.Group;
   private stem: T.Group;
   private slider: T.Group;
-  // Inner rubber seals the strip originally fused to the chain in the scan.
-  private casing = new T.Mesh(new T.TorusGeometry(.244,.033,14,80),
-    new T.MeshStandardMaterial({ color:0x15161a, roughness:.94 }));
   private frontSpeed = 0;
   private grips = barEnds.map(v => v.clone());
   private rearOffset = new V();
@@ -47,15 +43,28 @@ export class YZRig {
     this.front = pivot(root,this.slider,'FrontTyre',FRONT.clone().sub(STEM));
     this.arm = pivot(root,body,'Swingarm',PIVOT);
     this.rear = pivot(root,this.arm,'RearTyre',REAR.clone().sub(PIVOT));
-    this.casing.rotation.y = Math.PI/2;
-    this.casing.scale.z = 1.47;
-    this.casing.castShadow = this.casing.receiveShadow = true;
-    this.rear.add(this.casing);
+    // A rotor is bolted to its hub. Brake hardware travels with the fork
+    // or swingarm but never inherits the wheel's angular velocity.
+    for (const [side, wheel, carrier] of [
+      ['Front', this.front, this.slider], ['Rear', this.rear, this.arm],
+    ] as const) {
+      const rotating = ['Rim', 'Spokes', 'Disc'];
+      const fixed = ['Axle', 'Caliper', 'Bracket'];
+      if (side === 'Rear') {
+        rotating.push('Sprocket');
+        fixed.push('Chain');
+      } else fixed.push('Guard');
+      for (const part of [...rotating, ...fixed]) {
+        const mesh = root.getObjectByName(side + part);
+        if (!mesh) throw new Error('Missing YZ part ' + side + part);
+        (rotating.includes(part) ? wheel : carrier).attach(mesh);
+      }
+    }
   }
 
   dispose() {
-    this.casing.geometry.dispose();
-    this.casing.material.dispose();
+    // All geometry is shared with BikeLoader's cached GLB.
+    this.reset();
   }
 
   reset() {
@@ -65,8 +74,8 @@ export class YZRig {
   update(dt: number, physics: PhysicsEngine, yz: YZ125, bike: T.Group, body: T.Group, rider: StickRider) {
     const { speed, pitch, roll, positionX: x, positionZ: z, park } = physics;
     const yaw = yz.heading, sin = Math.sin(yaw), cos = Math.cos(yaw);
-    const rearHeight = park ? 0 : terrainHeight(x,z);
-    const frontHeight = park ? 0 : terrainHeight(x+sin*1.255,z+cos*1.255);
+    const rearHeight = park ? 0 : physics.heightAt(x,z);
+    const frontHeight = park ? 0 : physics.heightAt(x+sin*1.255,z+cos*1.255);
     this.frontSpeed = pitch > 0 ? Math.max(0,this.frontSpeed - .92*dt) : speed;
     this.front.rotation.x = (this.front.rotation.x + dt*this.frontSpeed/RF) % (Math.PI*2);
     this.rear.rotation.x = (this.rear.rotation.x + dt*(speed+yz.rearSlip*7)/RR) % (Math.PI*2);

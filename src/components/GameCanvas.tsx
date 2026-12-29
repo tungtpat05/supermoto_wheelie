@@ -1,9 +1,11 @@
-import { GATES, TICK, YZ_ID, type Controls } from '../game/YZ125';
+import { TICK, YZ_ID, type Controls } from '../game/YZ125';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createSupermotoBike, type SupermotoParts } from '../game/SupermotoMesh';
 import { EnvironmentManager } from '../game/EnvironmentManager';
-import { terrainHeight } from '../game/SteppeTerrain';
+import { RideSession, readSaved, saveSetting } from '../game/RideSession';
+import { RidePeers } from '../game/RidePeers';
+import type { Mode, RideMap } from '../game/Routes';
 import { PhysicsEngine, type PhysicsState } from '../game/PhysicsEngine';
 import { BikeCrashPose } from '../game/BikeCrashPose';
 import { audioEngine } from '../audio/AudioEngine';
@@ -17,11 +19,8 @@ import { RIDER_DEBUG_ENABLED } from '../game/Rider/RiderConfig';
 
 const QUALITY_KEY = 'supermoto_wheelie_quality';
 
-function readSaved(key: string) {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function saveSetting(key: string, value: string) {
-  try { localStorage.setItem(key,value); } catch { /* File origins can disable storage. */ }
+function recordKey(bike:string,map:RideMap) {
+  return 'wheelie.best.'+bike+'.'+(map==='mountain'?map:map==='park');
 }
 const SELECTED_BIKE_KEY = 'supermoto_wheelie_selected_bike_v2';
 const idle = (): Controls => ({ throttle:false, rearBrake:false, steerLeft:false, steerRight:false });
@@ -44,7 +43,7 @@ export const GameCanvas: React.FC = () => {
   const cameraDistanceRef = useRef<number>(4.8);
 
   const [selectedBikeId, setSelectedBikeId] = useState<string>(() => {
-    return getBikeConfig(readSaved(SELECTED_BIKE_KEY) || DEFAULT_BIKE_ID).id;
+    return getBikeConfig(readSaved(SELECTED_BIKE_KEY) || readSaved('supermoto_wheelie_selected_bike') || DEFAULT_BIKE_ID).id;
   });
   const selectedBikeIdRef = useRef<string>(selectedBikeId);
   const [quality, setQuality] = useState<GraphicsQuality>(() => {
@@ -68,7 +67,10 @@ export const GameCanvas: React.FC = () => {
 
   // Keyboard Inputs State
   const inputsRef = useRef<Controls>(idle());
-  const [park,setPark] = useState(() => selectedBikeId === YZ_ID);
+  const [session,setSession] = useState(()=>new RideSession(selectedBikeId===YZ_ID?'park':'field','free',selectedBikeId));
+  const active = useRef(session);
+  const peers = useRef<RidePeers | null>(null);
+  const [objective,setObjective] = useState('');
   const [pov,setPov] = useState(false);
   const povRef = useRef(false);
   const cameraSnap = useRef(true);
@@ -83,11 +85,10 @@ export const GameCanvas: React.FC = () => {
   const [physicsState, setPhysicsState] = useState<PhysicsState>(() => new PhysicsEngine().getState());
   const [measuredPitchDeg, setMeasuredPitchDeg] = useState(0);
   const [wheelieHistory, setWheelieHistory] = useState<WheelieHistoryRecord[]>([]);
-  const recordKey = 'wheelie.best.'+selectedBikeId+'.'+park;
-  const [bestWheelie, setBestWheelie] = useState(() => Number(readSaved(recordKey)) || 0);
-  const [bestTime,setBestTime] = useState(() => Number(readSaved('yz.bestTime')) || 0);
-  useEffect(() => { if (bestWheelie > 0) saveSetting(recordKey,String(bestWheelie)); }, [bestWheelie,recordKey]);
-  useEffect(() => { if (bestTime > 0) saveSetting('yz.bestTime',String(bestTime)); }, [bestTime]);
+  const [bestWheelie, setBestWheelie] = useState(() => Number(readSaved(recordKey(selectedBikeId,session.map))) || 0);
+  useEffect(() => {
+    if (bestWheelie > 0) saveSetting(recordKey(selectedBikeId,session.map),String(bestWheelie));
+  }, [bestWheelie,selectedBikeId,session.map]);
 
   const changeQuality = useCallback((next: GraphicsQuality) => {
     qualityRef.current = next;
@@ -108,6 +109,12 @@ export const GameCanvas: React.FC = () => {
     inputsRef.current = idle();
     cameraSnap.current = true;
     physicsRef.current.reset();
+    active.current.reset();
+    if (sceneRef.current && active.current.mode==='online') {
+      peers.current?.dispose();
+      peers.current=new RidePeers(sceneRef.current,active.current,selectedBikeIdRef.current);
+    }
+    setObjective(active.current.describe(physicsRef.current));
     wheelieHistoryTrackerRef.current.reset();
     environmentRef.current?.reset();
     orbitYawRef.current = 0;
@@ -132,16 +139,21 @@ export const GameCanvas: React.FC = () => {
     setPhysicsState(physicsRef.current.getState());
   }, []);
 
-  const setLocation = useCallback((usePad: boolean) => {
-    const yz = selectedBikeIdRef.current === YZ_ID;
-    physicsRef.current.setupRide(yz, yz && usePad);
-    environmentRef.current?.setPark(yz && usePad);
-    setPark(yz && usePad);
+  const setRoute = useCallback((map:RideMap,mode:Mode) => {
+    // The training yard has hard barriers. Endless runs use open terrain.
+    if (mode==='endless' && map==='park') map='field';
+    const bike = selectedBikeIdRef.current;
+    const newSession = new RideSession(map,mode,bike);
+    active.current = newSession;
+    setSession(newSession);
+    peers.current?.dispose();
+    peers.current = sceneRef.current && mode==='ghost' ? new RidePeers(sceneRef.current,newSession,bike) : null;
+    physicsRef.current.setupRide(bike===YZ_ID,map,mode==='slalom');
+    environmentRef.current?.setRoute(map,mode);
     povRef.current = false;
     setPov(false);
     setWheelieHistory([]);
-    const key = 'wheelie.best.'+selectedBikeIdRef.current+'.'+(yz && usePad);
-    setBestWheelie(Number(readSaved(key)) || 0);
+    setBestWheelie(Number(readSaved(recordKey(bike,map))) || 0);
     handleRestart();
   }, [handleRestart]);
 
@@ -182,7 +194,7 @@ export const GameCanvas: React.FC = () => {
 
       selectedBikeIdRef.current = bikeId;
       setSelectedBikeId(bikeId);
-      setLocation(bikeId === YZ_ID);
+      setRoute(active.current.map,active.current.mode);
       saveSetting(SELECTED_BIKE_KEY, bikeId);
 
     } catch (err) {
@@ -192,7 +204,7 @@ export const GameCanvas: React.FC = () => {
       bikeLoadingRef.current = false;
       setIsBikeLoading(false);
     }
-  }, [setLocation]);
+  }, [setRoute]);
 
   // Helmet selection is independent of bike selection; reattach it after any bike load.
   useEffect(() => {
@@ -345,6 +357,8 @@ export const GameCanvas: React.FC = () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.pixelRatio));
     renderer.shadowMap.enabled = preset.shadows;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    let nextShadow = 0;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.95;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -364,8 +378,8 @@ export const GameCanvas: React.FC = () => {
     const initialBikeId = selectedBikeIdRef.current;
     const initialConfig = getBikeConfig(initialBikeId);
     physicsRef.current.applyBikeTuning(initialConfig.physics);
-    physicsRef.current.setupRide(initialBikeId === YZ_ID, initialBikeId === YZ_ID);
-    environment.setPark(initialBikeId === YZ_ID);
+    physicsRef.current.setupRide(initialBikeId === YZ_ID, active.current.map, active.current.mode==='slalom');
+    environment.setRoute(active.current.map, active.current.mode);
     physicsRef.current.setEngineRunning(false);
     audioEngine.setSoundProfile(initialConfig.soundType);
     audioEngine.setEngineRunning(false);
@@ -455,13 +469,9 @@ export const GameCanvas: React.FC = () => {
 
       accumulator += Math.max(0,delta);
       while (accumulator >= TICK - 1e-10) {
-        const count = physics.yz?.gates ?? 0;
         const frame = physics.update(TICK, inputs);
-        if (count < GATES.length && frame.yz?.gates === GATES.length) {
-          const time = frame.yz.elapsed;
-          setBestTime(current => current ? Math.min(current,time) : time);
-        }
         const completed = wheelieHistoryTrackerRef.current.update(frame, engineRunningRef.current);
+        active.current.step(physics,frame,completed);
         if (completed !== null) {
           setWheelieHistory(current => [{timestamp: Date.now(),distance:completed},...current].slice(0,12));
           setBestWheelie(current => Math.max(current,completed));
@@ -470,7 +480,7 @@ export const GameCanvas: React.FC = () => {
       }
       const state = physics.getState();
       const yz = physics.yz;
-      const heightAt = physics.park ? () => 0 : terrainHeight;
+      const heightAt = physics.heightAt;
       const yaw = yz?.heading ?? 0;
       const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw);
       // Throttle HUD state updates to ~20 FPS (every 0.05s)
@@ -478,6 +488,7 @@ export const GameCanvas: React.FC = () => {
       if (hudUpdateTimer >= 0.05) {
         hudUpdateTimer = 0;
         setPhysicsState(state);
+        setObjective(active.current.mode==='online' ? peers.current?.describe() ?? '' : active.current.describe(physics));
       }
 
       // --- Update Audio ---
@@ -490,7 +501,7 @@ export const GameCanvas: React.FC = () => {
 
       const rearZ = state.positionZ - (yz ? 0 : .85);
       const rearHeight = heightAt(state.positionX, rearZ);
-      const frontHeight = heightAt(state.positionX+forwardX*1.255, state.positionZ+(yz ? forwardZ*1.255 : .85));
+      const frontHeight = heightAt(state.positionX+(yz ? forwardX*1.255 : 0), state.positionZ+(yz ? forwardZ*1.255 : .85));
       const terrainPitch = Math.atan2(frontHeight - rearHeight, yz ? 1.255 : 1.7);
       const groundHeight = rearHeight + 0.85 * Math.sin(terrainPitch);
       // Measure the visible wheel-axle line after terrain tilt is applied.
@@ -546,7 +557,7 @@ export const GameCanvas: React.FC = () => {
         if (engineRunningRef.current) {
           environment.emitExhaust(exhaustPos, state.rpmRatio, inputs.throttle, config.engineCategory === '2-Stroke', delta);
         }
-        if ((!physics.park && (!yz || state.speed > .1)) || (yz && yz.rearSlip > .35)) {
+        if ((physics.map==='field' && (!yz || state.speed > .1)) || (yz && yz.rearSlip > .35)) {
           environment.emitRidingDust(new THREE.Vector3(state.positionX, rearHeight+.045, rearZ),
             state.speed, inputs.throttle, delta);
         }
@@ -596,8 +607,16 @@ export const GameCanvas: React.FC = () => {
       }
 
       // --- Update Terrain Environment ---
-      environment.update(state.positionZ, delta, state.positionX,yz?.nextGate);
+      environment.update(state.positionZ, delta, state.positionX,physics.course.nextGate);
+      peers.current?.update(delta,physics);
 
+      // A parked bike under a fixed sun can reuse the shadow texture between
+      // occasional refreshes for loading meshes. Motion always gets a fresh map.
+      if (state.speed > 0 || state.isCrashed || engineRunningRef.current ||
+          active.current.mode === 'online' || time >= nextShadow) {
+        renderer.shadowMap.needsUpdate = true;
+        nextShadow = time + 250;
+      }
       renderer.render(scene, camera);
       animationFrameId = requestAnimationFrame(animate);
     };
@@ -611,6 +630,7 @@ export const GameCanvas: React.FC = () => {
       if (container && renderer.domElement) {
         container.removeChild(renderer.domElement);
       }
+      peers.current?.dispose();
       environment.dispose();
       bikePartsRef.current?.rig?.dispose();
       bikePartsRef.current?.wheelRotationEffect?.dispose();
@@ -636,7 +656,7 @@ export const GameCanvas: React.FC = () => {
     >
       <div ref={containerRef} className="three-canvas-container" />
       <HUD
-        bestTime={bestTime} park={park} pov={pov} onLocation={setLocation} onCamera={toggleCamera}
+        map={session.map} mode={session.mode} objective={objective} pov={pov} onRoute={setRoute} onCamera={toggleCamera}
         physicsState={physicsState}
         measuredPitchDeg={measuredPitchDeg}
         fps={fps}

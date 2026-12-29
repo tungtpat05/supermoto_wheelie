@@ -20,7 +20,7 @@ export interface BikeConfig {
 
 const tunedModels: Record<string, Partial<Pick<BikeConfig, 'color' | 'engineCategory' | 'soundType' | 'modelTransform' | 'physics'>>> = {
   fantic_xxf_450: { color: '#ef4444', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.08], riderOffset: [0, .88, -.15] } },
-  yamaha_yz_125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.05], riderOffset: [0, .88, -.15] } },
+  yamaha_yz_125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .89, -.95], riderOffset: [0, .88, -.15] } },
 };
 const defaultPhysics: BikePhysicsTuning = { maxSpeed: 25.5, accelerationPower: 8.5, brakePower: 22, throttlePitchTorque: 4, leanPitchTorque: 3, brakePitchTorque: 7.5, balanceAngle: .98, scrapeAngle: 1.36, crashAngle: Math.PI / 2 };
 const genericTransform: BikeConfig['modelTransform'] = { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.08], riderOffset: [0, .88, -.15] };
@@ -34,7 +34,6 @@ function displayName(id: string): string {
 }
 
 export const BIKES_DATABASE: BikeConfig[] = Object.entries(modelFiles)
-.filter(([path]) => import.meta.env.MODE !== 'yz-offline' || fileId(path) === 'yamaha_yz_125')
 .map(([path, modelUrl], index) => {
   const id = fileId(path); const tuned = tunedModels[id] || {};
   const engineCategory = tuned.engineCategory || (/(2t|2-stroke|two[_-]?stroke)/i.test(id) ? '2-Stroke' : '4-Stroke');

@@ -1,5 +1,5 @@
 import { YZ125, PAD, LIMIT, type Controls } from './YZ125.ts';
-import { terrainHeight } from './SteppeTerrain.ts';
+import { surface, roadX, Slalom, type RideMap } from './Routes.ts';
 import * as THREE from 'three';
 
 export const CRASH_TIP_DURATION = 0.14;
@@ -31,12 +31,25 @@ export interface PhysicsState {
 
 export class PhysicsEngine {
   public yz: YZ125 | null = null;
-  public park = false;
+  map: RideMap = 'field';
+  heightAt = surface(this.map);
+  slalom = false;
+  private arcadeCourse = new Slalom();
+  get course() { return this.yz ?? this.arcadeCourse; }
+  get park() { return this.map === 'park'; }
+
+  private outsideTrack() {
+    if (this.map === 'mountain') return Math.abs(this.positionX - roadX(this.positionZ)) >= 6.6;
+    return this.park && (this.positionX < PAD.left || this.positionX > PAD.right
+      || this.positionZ < PAD.start || this.positionZ > PAD.end);
+  }
   private crashDirection = new THREE.Vector2(0, 1);
 
-  setupRide(yamaha: boolean, park: boolean) {
+  setupRide(yamaha: boolean, map: RideMap | boolean, slalom = map === true) {
     this.yz = yamaha ? new YZ125() : null;
-    this.park = park && yamaha;
+    this.map = typeof map === 'boolean' ? map ? 'park' : 'field' : map;
+    this.heightAt = surface(this.map);
+    this.slalom = slalom;
     this.reset();
   }
 
@@ -107,6 +120,7 @@ export class PhysicsEngine {
   }
 
   public reset() {
+    this.arcadeCourse = new Slalom();
     if (this.yz) this.yz = new YZ125();
     this.speed = 0;
     this.pitch = 0;
@@ -149,12 +163,11 @@ export class PhysicsEngine {
     if (this.yz) {
       const dx = .6 * Math.sin(this.yz.heading), dz = .6 * Math.cos(this.yz.heading);
       const slope = this.park ? 0 : Math.atan2(
-        terrainHeight(this.positionX + dx, this.positionZ + dz)
-        - terrainHeight(this.positionX - dx, this.positionZ - dz), 1.2);
+        this.heightAt(this.positionX + dx, this.positionZ + dz)
+        - this.heightAt(this.positionX - dx, this.positionZ - dz), 1.2);
       this.yz.step(this, delta, inputs, this.engineRunning, slope);
       this.balanceAngle = this.yz.balance;
-      const wall = this.park && (this.positionX < PAD.left || this.positionX > PAD.right
-        || this.positionZ < PAD.start || this.positionZ > PAD.end);
+      const wall = this.outsideTrack();
       if (wall || this.pitch >= this.crashAngle) {
         this.pitch = Math.min(this.pitch, this.crashAngle);
         this.crashDirection.set(Math.sin(this.yz.heading), Math.cos(this.yz.heading));
@@ -201,9 +214,16 @@ export class PhysicsEngine {
     // Reduced steering effectiveness when front wheel is high in the air
     const wheelieSteerFactor = Math.max(0.2, 1.0 - (this.pitch / (Math.PI / 2)) * 0.8);
     this.steering = THREE.MathUtils.lerp(this.steering, steerInput * wheelieSteerFactor, 8 * delta);
-    this.positionX += this.steering * (this.speed * 0.18) * delta;
+    this.positionX += this.steering * (this.speed * (this.map === 'mountain' ? .53 : this.slalom ? .38 : .18)) * delta;
     // Open steppe terrain map - not constrained to narrow lanes
     this.positionX = THREE.MathUtils.clamp(this.positionX, -200, 200);
+
+    if (this.outsideTrack()) {
+      this.speed = this.wheelieDistance = 0;
+      this.triggerCrash('Barrier contact',0);
+      return this.getState();
+    }
+    if (this.slalom) this.arcadeCourse.cross(this.map,this.positionX,previousZ,this.positionZ,this.speed,delta);
 
     // Roll tilt during steering (natural motorcycle lean into turn)
     const targetRoll = -this.steering * 0.28;
@@ -295,6 +315,10 @@ export class PhysicsEngine {
       this.positionZ += distance * (this.yz ? this.crashDirection.y : 1);
       this.positionX = this.yz ? this.positionX + distance * this.crashDirection.x
         : THREE.MathUtils.clamp(this.positionX + distance * this.crashLateralRatio, -200, 200);
+      if (this.map === 'mountain') {
+        const x = roadX(this.positionZ);
+        this.positionX = THREE.MathUtils.clamp(this.positionX,x-6.6,x+6.6);
+      }
       if (this.park) {
         this.positionX = THREE.MathUtils.clamp(this.positionX, PAD.left, PAD.right);
         this.positionZ = THREE.MathUtils.clamp(this.positionZ, PAD.start, PAD.end);

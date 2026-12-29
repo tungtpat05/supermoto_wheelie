@@ -18,10 +18,27 @@ Built with **React 19**, **Three.js**, **TypeScript**, and **Vite**.
 
 ![Yamaha ride and wheelie poses in Blender](docs/YZ125.jpg)
 
-The default Yamaha starts on the industrial practice pad. Garage switches to the
-grassland and also offers the original Fantic and Thunder with their arcade handling.
-The image shows the rig in studio lighting. Browser lighting, the number on the jersey
-and the map are rendered separately.
+Use the translucent selectors at the top right to switch bikes, helmets, map and
+mode. Yamaha YZ125 uses the manual controls below. Fantasy Thunder 250 and
+Fantic XXF 450 retain their original automatic handling and wheel effects. All
+three can ride on the concrete yard, Mountain Road or the Grassland dirt trail.
+
+| Mode | Goal |
+| --- | --- |
+| Freeride | Ride freely without a clock or gate markers. |
+| Training School | Accelerate, lift, hold for 3 m and land. |
+| Endless Wheelie | Land the longest possible wheelie. Selecting this in the bounded yard opens Grassland. |
+| Slow Race | Stay on one wheel from 10 m to 22 m, inside the lane. The longest time wins. Keep moving forward at 1 m/s or more. |
+| Stunt Challenge | Lift, balance, stand on the YZ or reach 60° on an automatic, then land for a triple score. |
+| Precision Landing | Put the front wheel down within 3 m of the 18 m line, between the flags. |
+| Slalom | Clear all six gates in order as quickly as possible. |
+| Ghost Replay | Finish the 250 m sprint between the flags. Press R to race your fastest saved ride. |
+| Online Free Roam | Ride with up to seven others connected to the same server and map. |
+
+Ghost data is sampled at 10 Hz for up to five minutes per attempt. Personal
+bests are local to this browser, bike and map. Press R to reset your attempt.
+Mountain guardrails and yard barriers trigger a crash. Trees, rocks, markers
+and remote bikes are scenery without collision.
 
 ### Keyboard
 
@@ -59,15 +76,26 @@ actual GLB with texture decoding stubbed. Validate lighting, audio, camera
 framing and latency in the target browser.
 
 `npm run build` produces the full site. `npm run build:offline` creates
-`artifacts/YZ125.html` with the YZ, ADV helmet and both environments embedded.
-Open it directly in a WebGL 2 browser.
+`artifacts/YZ125.html` with all three bikes, four helmets and three maps.
+Open the file directly in a WebGL 2 browser for single-player modes.
+
+For multiplayer, run `npm run dev` or `npm run build` followed by
+`npm run preview`. Open the same URL in two tabs and select Online Free Roam
+on the same map. The Vite plugin relays bike IDs and poses over a same-origin
+WebSocket at `/ride-room/<map>/<bike>`. Each remote rider uses the ADV helmet.
+Rooms are ephemeral and intended for a trusted group. A static host needs the
+relay mounted on its HTTP server and WebSocket forwarding to offer this mode.
+No public server is configured by the project.
 
 ### Model pipeline and limits
 
 The tuned 120 Hz model approximates a two-stroke power band, clutch coupling,
 six gears, pitch, lean and suspension. Ratios and dimensions are gameplay tuning.
 The articulated rider uses two-bone IK and stays attached during a fall.
-Small seams are possible near the fork and chain where the original scan was fused.
+Blender replaces the fused wheel areas with dedicated tyres, spokes, rims,
+rotors, axles and calipers. The rotors spin with the hubs. The caliper brackets
+move with the lower fork and swingarm. The chain is a fixed visual guide.
+The remaining scan and rebuilt parts may have small seams at the joins.
 
 The optimized GLB is checked in. To regenerate it, extract the original
 `src/assets/glbmodel/bike/yamaha_yz_125.glb` from commit `ce15eaa`. Use
@@ -75,7 +103,10 @@ separate input and output paths with Blender 5.3.
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P scripts/rig-yz125.py -- original.glb output.glb
+blender -b --factory-startup --python-exit-code 1 -P scripts/inspect-yz125.py -- output.glb artifacts/YZ125.blend
 ```
+
+Play the Blender timeline to inspect both wheels at 1 m/s.
 
 
 ## 📄 License

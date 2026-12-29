@@ -29,10 +29,11 @@ export function createGrasslandMaterial(texture: THREE.Texture) {
       float macro = fieldNoise(p * .025);
       float turfPatch = fieldNoise(p * .16 + macro * 2.);
       float track = p.x - sin(p.y*.008)*16. - sin(p.y*.023)*4.;
-      float ruts = exp(-pow((abs(track)-1.5)/.85,2.));
+      float ruts = exp(-pow(abs(abs(track)-1.5)/.85,2.));
       float clearing = max(0.,sin(p.x*.026+p.y*.016)*cos(p.y*.021-p.x*.013));
-      float wear = max(ruts*.94,max(exp(-pow(track/6.,2.))*.62,pow(clearing,3.)));
-      float bare = smoothstep(.25,.85,wear + (turfPatch-.5)*.26);
+      float wear = max(ruts*.94,max(exp(-pow(abs(track)/6.,2.))*.62,pow(clearing,3.)));
+      float road = 1.-smoothstep(2.8,4.8,abs(track)+(turfPatch-.5)*1.8);
+      float bare = max(road*.92,smoothstep(.25,.85,wear + (turfPatch-.5)*.26));
 
       // Two unrelated orientations/scales + broad color variation break tiling.
       vec3 texA = texture2D(map, p * .38).rgb;

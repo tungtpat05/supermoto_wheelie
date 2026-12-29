@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { PhysicsEngine } from './PhysicsEngine';
 import type { SupermotoParts } from './SupermotoMesh';
-import { terrainHeight } from './SteppeTerrain';
 import type { StickRider } from './Rider/StickRider';
 
 const supportCache = new WeakMap<THREE.BufferGeometry, THREE.Vector3[]>();
@@ -66,7 +65,7 @@ export class BikeCrashPose {
     if (this.body !== parts.bodyGroup || this.helmet !== parts.rider.helmetAnchor.children[0]) this.capture(parts);
     parts.rider.setCrashPose(THREE.MathUtils.smoothstep(physics.crashTime, .12, .7));
     const x = physics.positionX, z = physics.positionZ;
-    const slope = physics.park ? 0 : Math.atan2(terrainHeight(x, z + .85) - terrainHeight(x, z - .85), 1.7);
+    const slope = physics.park ? 0 : Math.atan2(physics.heightAt(x, z + .85) - physics.heightAt(x, z - .85), 1.7);
     parts.bodyGroup.rotation.set(physics.bikeCrashRotation.x - slope,
       physics.yz?.heading ?? physics.bikeCrashRotation.y, physics.bikeCrashRotation.z, physics.yz ? 'YXZ' : 'XYZ');
     parts.bikeGroup.position.set(x, 0, z);
@@ -76,12 +75,12 @@ export class BikeCrashPose {
       for (const local of points) {
         this.point.copy(local).applyMatrix4(mesh.matrixWorld);
         supportHeight = Math.max(supportHeight,
-          (physics.park ? 0 : terrainHeight(this.point.x, this.point.z)) - this.point.y);
+          (physics.park ? 0 : physics.heightAt(this.point.x, this.point.z)) - this.point.y);
       }
     }
     // Both the rider and bike settle against the terrain; the old wheelie height
     // offset must not survive into a side fall or leave the whole assembly aloft.
-    const height = Number.isFinite(supportHeight) ? supportHeight : terrainHeight(x, z);
+    const height = Number.isFinite(supportHeight) ? supportHeight : physics.heightAt(x, z);
     parts.bikeGroup.position.set(x, height + .025, z);
   }
 }

@@ -1,3 +1,6 @@
+import { Scenery } from './Scenery';
+import { RoadMarkers } from './RoadMarkers';
+import { surface, type RideMap, type Mode } from './Routes';
 import { StuntPark } from './StuntPark';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
@@ -30,16 +33,30 @@ export class EnvironmentManager {
   private environmentTexture: THREE.Texture | null = null;
   private disposed = false;
   private park?: StuntPark;
-  setPark(enabled: boolean) {
-    if (!!this.park === enabled) return;
+  private scenery?: Scenery;
+  private markers?: RoadMarkers;
+  private map: RideMap = 'field';
+  private heightAt = surface('field');
+
+  setRoute(map: RideMap, mode: Mode) {
+    this.markers?.dispose();
+    this.markers = new RoadMarkers(map,mode);
+    this.scene.add(this.markers.group);
+    if (this.map === map && (this.scenery || this.park)) return;
+    this.map = map;
+    this.heightAt = surface(map);
     this.park?.dispose();
-    this.park = enabled ? new StuntPark() : undefined;
+    this.scenery?.dispose();
+    this.park = map === 'park' ? new StuntPark() : undefined;
+    this.scenery = map !== 'park' ? new Scenery(map) : undefined;
     if (this.park) this.scene.add(this.park.group);
-    this.vegetation.group.visible = !enabled;
-    for (const tile of this.tiles) tile.ground.visible = tile.shrubs.visible = !enabled;
+    if (this.scenery) this.scene.add(this.scenery.group);
+    this.vegetation.group.visible = map === 'field';
+    for (const tile of this.tiles) tile.ground.visible = tile.shrubs.visible = map === 'field';
     this.particleSystem.dispose();
-    this.particleSystem = new RealisticParticleSystem(this.scene,enabled);
-    this.scene.fog = new THREE.FogExp2(0xbfcfdc, enabled ? .0028 : .0007);
+    this.particleSystem = new RealisticParticleSystem(this.scene,this.heightAt);
+    this.scene.fog = new THREE.FogExp2(map === 'mountain' ? 0xb6ccdf : 0xbfcfdc,
+      map === 'mountain' ? .006 : map === 'park' ? .0028 : .0019);
   }
 
   constructor(scene: THREE.Scene) {
@@ -165,24 +182,25 @@ export class EnvironmentManager {
   }
 
   public reset() {
-    if (!this.park) this.tiles.forEach((tile,i) => this.placeTile(tile,(i-3)*LENGTH));
+    if (this.map === 'field') this.tiles.forEach((tile,i) => this.placeTile(tile,(i-3)*LENGTH));
     this.particleSystem.reset();
     this.update(0,0,0);
   }
 
   public update(playerZ: number,delta: number,playerX = 0, nextGate = 0) {
-    this.park?.update(nextGate);
-    if (!this.park) for (const tile of this.tiles) {
+    this.markers?.update(nextGate);
+    this.scenery?.update(playerZ);
+    if (this.map === 'field') for (const tile of this.tiles) {
       let z = tile.ground.position.z;
       while (z < playerZ-3.5*LENGTH) z += COUNT*LENGTH;
       while (z > playerZ+8.5*LENGTH) z -= COUNT*LENGTH;
       if (z !== tile.ground.position.z) this.placeTile(tile,z);
     }
-    if (!this.park) this.vegetation.update(playerX,playerZ);
+    if (this.map === 'field') this.vegetation.update(playerX,playerZ);
     this.sky.position.set(playerX,0,playerZ);
     // A little parallax in both axes makes the ridgelines feel distant, not painted.
     this.backdrop.position.set(playerX+Math.sin(playerX*.0015)*50,0,playerZ+Math.sin(playerZ*.001)*40);
-    this.sun.target.position.set(playerX,this.park ? 0 : terrainHeight(playerX,playerZ),playerZ);
+    this.sun.target.position.set(playerX,this.heightAt(playerX,playerZ),playerZ);
     this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIRECTION,112);
     this.wind.value += delta;
     this.particleSystem.update(delta);
@@ -194,6 +212,8 @@ export class EnvironmentManager {
     this.environmentTexture?.dispose();
     this.groundTexture.dispose();
     this.park?.dispose();
+    this.scenery?.dispose();
+    this.markers?.dispose();
     this.vegetation.dispose();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();

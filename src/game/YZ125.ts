@@ -1,3 +1,4 @@
+import { Slalom } from './Routes.ts';
 import { MathUtils as M } from 'three';
 import type { PhysicsEngine } from './PhysicsEngine';
 
@@ -15,7 +16,7 @@ export interface Controls {
 
 export const TICK = 1 / 120;
 export const PAD = { left: -48, right: 48, start: -38, end: 362 };
-export const GATES = [0, 3, -3, 3, -3, 0].map((x, i) => ({ x, z: 35 + 30 * i }));
+export { GATES } from './Routes.ts';
 export const YZ_ID = 'yamaha_yz_125';
 export const LIMIT = 11900;
 export const IDLE = 1850;
@@ -33,7 +34,7 @@ export function torqueAt(rpm: number) {
   return M.lerp(band[index], band[index + 1], sample - index);
 }
 
-export class YZ125 {
+export class YZ125 extends Slalom {
   gear = 1;
   rpm = 0;
   gas = 0;
@@ -46,10 +47,6 @@ export class YZ125 {
   rearSlip = 0;
   balance = .94;
   contactSpeed = 0;
-  gates = 0;
-  missed = 0;
-  nextGate = 0;
-  elapsed = 0;
   points = 0;
   lastScore = 0;
   bestHold = 0;
@@ -103,7 +100,7 @@ export class YZ125 {
     const drive = running ? this.gas * this.coupling * torqueAt(this.rpm) * limiter * 8.9 * 11.8 / max : 0;
     const kick = running && !open ? this.impulse : 0;
     this.impulse *= Math.exp(-dt * 5.5);
-    const traction = b.park ? 10.8 : 7.6;
+    const traction = b.map === 'field' ? 7.6 : 10.8;
     const force = drive + kick * 8;
     this.rearSlip = clamp((force - traction) / 6, 0, 1);
     const frontBrake = keys.frontBrake && b.pitch < .015 ? 7.3 : 0;
@@ -112,7 +109,9 @@ export class YZ125 {
     const acc = Math.min(traction, force) - engineDrag - .32 - .004 * b.speed ** 2
       - frontBrake - rearBrake - 9.81 * Math.sin(slope);
     const oldZ = b.positionZ;
+    const oldSpeed = b.speed;
     b.speed = clamp(b.speed + acc * dt, 0, 36);
+    const netAcc = (b.speed - oldSpeed) / dt;
     const steer = Number(keys.steerLeft) - Number(keys.steerRight);
     b.steering = damp(b.steering, steer, 8, dt);
     const yawRate = b.steering * Math.min(b.speed * .27, 1.45, 7.8 / Math.max(1, b.speed))
@@ -143,27 +142,18 @@ export class YZ125 {
       }
       b.pitchVelocity = 0;
     }
-    const forkTarget = b.pitch > .01 ? -.024 : clamp(-acc * .003, -.016, .042);
-    const shockTarget = clamp(.0025 * acc + .021 * b.pitch, -.016, .052);
+    const forkTarget = b.pitch > .01 ? -.024 : clamp(-netAcc * .003, -.016, .042);
+    const shockTarget = clamp(.0025 * netAcc + .021 * b.pitch, -.016, .052);
     this.forkRate += (480 * (forkTarget - this.fork) - 26 * this.forkRate) * dt;
     this.shockRate += (325 * (shockTarget - this.shock) - 20 * this.shockRate) * dt;
     this.fork = clamp(this.fork + this.forkRate * dt, -.025, .064);
     this.shock = clamp(this.shock + this.shockRate * dt, -.02, .056);
 
-    if (b.park && this.nextGate < GATES.length) {
-      if (b.speed > .1 || this.elapsed > 0) this.elapsed += dt;
-      const gate = GATES[this.nextGate];
-      if (oldZ < gate.z && b.positionZ >= gate.z) {
-        this.nextGate++;
-        if (Math.abs(b.positionX - gate.x) <= 2.45) {
-          this.gates++;
-          if (b.pitch >= .22) this.gateBonus += 150;
-          this.message(b.pitch >= .22 ? 'Wheelie gate +150' : 'Gate cleared');
-        } else {
-          this.missed++;
-          this.message('Gate missed');
-        }
-      }
+    if (b.slalom) {
+      const hit = this.cross(b.map,b.positionX,oldZ,b.positionZ,b.speed,dt);
+      if (hit && b.pitch >= .22) this.gateBonus += 150;
+      if (hit !== undefined) this.message(!hit ? 'Gate missed' :
+        b.pitch >= .22 ? 'Wheelie gate +150' : 'Gate cleared');
     }
     if (b.pitch >= .22 && b.speed > 1) this.qualified = true;
     if (b.pitch > 0 && this.qualified) {

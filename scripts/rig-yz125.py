@@ -4,8 +4,10 @@ The source is a fused scan. Cut by fork, axle and swingarm envelopes in metres,
 simplify in Blender and retain the original embedded WebP material without re-encoding.
 """
 import bpy
+import bmesh
 import copy
 import json
+from math import pi, cos, sin
 import numpy as np
 from pathlib import Path
 import struct
@@ -35,19 +37,20 @@ x, y, w = xyz[faces].mean(axis=1).T
 x, y, w = -x, y + .55, np.abs(w)
 front = np.hypot(x - .651, y - .292)
 rear = np.hypot(x + .604, y - .288)
-# Keep the brake caliper and axle ends off the spinning rims. The fork guards
-# are wider than the stanchions and overlap the tyre in side projection.
-fork = ((abs(x - (.641 - (y - .30) * .465)) < .076) & (w > .052) & (y > .235))
-fork |= (front < .315) & ((w > .069) | ((w > .045) & (y > .323) & (x < .65)))
+# The scan fuses spoke, rotor, caliper and lower-fork surfaces. Replace the whole
+# wheel and lower-fork assembly instead of assigning fragments by distance.
+tube_z = .4295 - .505 * (y - .65)
+upper_fork = (abs(x - tube_z) < .033) & (w > .052) & (w < .114) & (y >= .588)
+stub = (x > tube_z + .033) & (x < tube_z + .065) & (w > .052) & (w < .114) & (y >= .588) & (y <= .79)
 arm = (x < -.16) & (x > -.70) & (w > .054) & (abs(y - (.29 + (x + .60) * .292)) < .073)
-arm |= (rear < .31) & (x > -.602) & (w > .053) & (y > .243) & (y < .435)
-arm |= (rear < .30) & (rear > .126) & (w > .068) & (x > -.575)
 ids = np.zeros(len(faces), dtype=int)
-ids[(front < .312) & ~fork] = 1
-ids[(rear < .295) & ~arm] = 2
-ids[fork & (y < .57)] = 3
-ids[arm] = 4
-ids[((x > .378) & (y > .73)) | (fork & (y >= .57)) | ((y > .985) & (x > .116))] = 5
+ids[arm] = 1
+ids[(((x > .378) & (y > .73) & (w < .136)) & ~stub) | upper_fork | ((y > .985) & (x > .116))] = 2
+steer = ids == 2
+tail = ((x < -.715) & (y > .60) & (w < .085)) | ((x < -.57) & (y > .842) & (w < .084))
+ids[(rear < .298) | ((front < .328) & (y < .62)) | ((x > .36) & (y < .588)) |
+    stub | tail | ((x > .36) & (y < .73) & ~steer)] = -1
+seal_uv = (.031510, .016205)
 
 out = {k: copy.deepcopy(source[k]) for k in ['materials', 'textures', 'images', 'samplers']}
 out.update(asset={'version':'2.0','generator':'YZ125 / Blender decimate'},
@@ -75,7 +78,7 @@ def accessor(data, typ, component=5126):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 total = 0
-for idx, name in enumerate(['Chassis','FrontTyre','RearTyre','Slider','Swingarm','Steering']):
+for idx, name in enumerate(['Chassis','Swingarm','Steering']):
     tri = faces[ids == idx]
     points, remap = np.unique(xyz[tri.ravel()], axis=0, return_inverse=True)
     remap = remap.reshape(-1,3)
@@ -93,10 +96,44 @@ for idx, name in enumerate(['Chassis','FrontTyre','RearTyre','Slider','Swingarm'
     bpy.context.collection.objects.link(obj)
     bpy.context.view_layer.objects.active = obj
     mod = obj.modifiers.new('Ride LOD', 'DECIMATE')
-    mod.ratio = .14 if idx in (1,2) else .13
+    mod.ratio = .145
     mod.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=mod.name)
     m = obj.data
+    if name == 'Steering':
+        # Cap the lower ends of the outer fork tubes with rubber dust seals.
+        bm = bmesh.new()
+        bm.from_mesh(m)
+        uv_layer = bm.loops.layers.uv.active
+        n_seg = 24
+        n_len = (1.0 + .505 ** 2) ** .5
+        e_z, e_y = 1.0 / n_len, .505 / n_len
+        for side_x in (-.0805, .0805):
+            rings = []
+            for y_ring, r_ring in [(.580, .0192), (.580, .0265), (.584, .0272), (.593, .0266), (.595, .0248), (.595, .0192)]:
+                z_c = .4295 - .505 * (y_ring - .65)
+                ring = []
+                for k in range(n_seg):
+                    ang = 2 * pi * k / n_seg
+                    vx = side_x + r_ring * cos(ang)
+                    vy = y_ring + r_ring * sin(ang) * e_y
+                    vz = z_c + r_ring * sin(ang) * e_z
+                    ring.append(bm.verts.new((-vz, vy - .55, vx)))
+                rings.append(ring)
+            new_faces = []
+            for j in range(len(rings)):
+                r0, r1 = rings[j], rings[(j + 1) % len(rings)]
+                for k in range(n_seg):
+                    kn = (k + 1) % n_seg
+                    f = bm.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+                    f.smooth = (0 < j < len(rings) - 1)
+                    for loop in f.loops:
+                        loop[uv_layer].uv = seal_uv
+                    new_faces.append(f)
+            bmesh.ops.recalc_face_normals(bm, faces=new_faces)
+        bm.to_mesh(m)
+        bm.free()
+        m.update()
     m.calc_loop_triangles()
     loops = np.empty(len(m.loop_triangles)*3, np.int32)
     m.loop_triangles.foreach_get('loops', loops)
@@ -121,6 +158,11 @@ for idx, name in enumerate(['Chassis','FrontTyre','RearTyre','Slider','Swingarm'
     out['scenes'][0]['nodes'].append(idx)
     total += len(loops)//3
     print(name, len(loops)//3, flush=True)
+
+sys.dont_write_bytecode = True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from wheel_parts import build_wheels
+total += build_wheels(out, accessor)
 
 out['buffers'] = [dict(byteLength=len(payload))]
 meta = json.dumps(out, separators=(',', ':')).encode()

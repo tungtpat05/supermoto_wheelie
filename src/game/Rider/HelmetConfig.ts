@@ -19,7 +19,6 @@ export const HELMET_TRANSFORMS: Record<string, Partial<HelmetConfig>> = {
 };
 
 export const HELMETS_DATABASE = Object.entries(helmetFiles)
-.filter(([path]) => import.meta.env.MODE !== 'yz-offline' || path.endsWith('/adv.glb'))
 .map(([path, url]) => {
   const id = path.split('/').pop()!.replace(/\.glb$/i, '');
   return {

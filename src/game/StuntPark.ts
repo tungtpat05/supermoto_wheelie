@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { GATES, PAD } from './YZ125';
+import { PAD } from './YZ125';
 import { FIELD_NOISE } from './GrasslandMaterial';
 
 function tarmac() {
@@ -39,7 +39,7 @@ function tarmac() {
   return mat;
 }
 
-function sign(text: string, dark = true) {
+export function sign(text: string, dark = true) {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 256;
   const ctx = c.getContext('2d')!;
@@ -56,10 +56,8 @@ function sign(text: string, dark = true) {
 /** All solid props stay outside the crash rails. Paired flexible markers are pass-through. */
 export class StuntPark {
   readonly group = new T.Group();
-  private gates: T.Mesh[] = [];
-  private pass = new T.MeshStandardMaterial({ color:0x39bd86 });
   private labels: T.MeshStandardMaterial[] = [];
-  private lastGate = -1;
+
 
   constructor() {
     const ground = new T.Mesh(new T.PlaneGeometry(3300,3300).rotateX(-Math.PI/2),tarmac());
@@ -147,36 +145,15 @@ export class StuntPark {
         box(i*14,h/2,z+Math.sign(z)*45,13,h,15,0x838e99);
       }
     }
-    for(const [i,{x,z}] of GATES.entries()) {
-      const label = sign('G  /  0'+(i+1),false);
-      this.labels.push(label);
-      for (const side of [-1,1]) {
-        const px=x+side*2.56;
-        box(px,.045,z,.53,.09,.55,darkGrey);
-        box(px,.72,z,.115,1.45,.115,0xef6534);
-        for(const y of [.5,.89,1.28]) box(px,y,z,.123,.135,.123,white);
-        box(px,1.5,z,1,.26,.1,darkGrey);
-        this.gates.push(addSign(px,1.5,z-.055,1,Math.PI,label));
-      }
-    }
     const batch = new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.76}),blocks.length);
     blocks.forEach((m,i) => { batch.setMatrixAt(i,m); batch.setColorAt(i,colors[i]); });
     batch.castShadow = batch.receiveShadow = true;
     this.group.add(batch);
   }
 
-  update(nextGate: number) {
-    if (this.lastGate === nextGate) return;
-    this.lastGate = nextGate;
-    this.gates.forEach((mesh,i) => {
-      const index = Math.floor(i/2);
-      mesh.material = index < nextGate ? this.pass : this.labels[index+1];
-    });
-  }
-
   dispose() {
     this.group.removeFromParent();
-    const mats = new Set<T.MeshStandardMaterial>([this.pass,...this.labels]);
+    const mats = new Set<T.MeshStandardMaterial>(this.labels);
     this.group.traverse(item => {
       if (!(item instanceof T.Mesh)) return;
       item.geometry.dispose();
@@ -186,4 +163,3 @@ export class StuntPark {
     mats.forEach(m => { m.map?.dispose(); m.dispose(); });
   }
 }
-const darkGrey = 0x25282c;
