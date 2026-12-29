@@ -18,7 +18,9 @@ export const HELMET_TRANSFORMS: Record<string, Partial<HelmetConfig>> = {
   star_war: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
 };
 
-export const HELMETS_DATABASE = Object.entries(helmetFiles).map(([path, url]) => {
+export const HELMETS_DATABASE = Object.entries(helmetFiles)
+.filter(([path]) => import.meta.env.MODE !== 'yz-offline' || path.endsWith('/adv.glb'))
+.map(([path, url]) => {
   const id = path.split('/').pop()!.replace(/\.glb$/i, '');
   return {
     id, url, name: id.replace(/[_-]/g, ' ').toUpperCase(),

@@ -26,7 +26,7 @@ export class WheelieHistoryTracker {
       return null;
     }
 
-    if (state.pitch > 0) {
+    if (state.yz ? state.isWheelieActive : state.pitch > 0) {
       this.wheelieInProgress = true;
       this.lastDistance = Math.max(this.lastDistance, state.wheelieDistance);
       return null;

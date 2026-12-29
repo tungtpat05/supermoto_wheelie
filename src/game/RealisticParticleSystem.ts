@@ -52,7 +52,11 @@ export class RealisticParticleSystem {
   private sparkColors: Float32Array;
   private sparkSizes: Float32Array;
 
-  constructor(scene: THREE.Scene) {
+  private readonly up = new THREE.Vector3(0,1,0);
+  public heading = 0;
+  private readonly flat: boolean;
+  constructor(scene: THREE.Scene, flat = false) {
+    this.flat = flat;
     this.scene = scene;
 
     // --- 1. Exhaust Particles Setup ---
@@ -236,7 +240,7 @@ export class RealisticParticleSystem {
       (Math.random() - 0.4) * 0.8,
       0.4 + Math.random() * 0.9,
       -ejectForce - Math.random() * 1.5
-    );
+    ).applyAxisAngle(this.up, this.heading);
 
     p.initialScale = throttle ? 0.25 : 0.15;
     p.maxScale = throttle ? 1.4 + rpmRatio * 0.6 : 0.8;
@@ -245,7 +249,7 @@ export class RealisticParticleSystem {
     // 2-Stroke produces distinctive hazy bluish-white aromatic smoke, 4-stroke is lighter grey
     if (isTwoStroke) {
       p.color.setRGB(0.82, 0.89, 0.98); // Crisp 2-stroke pale blue haze
-      p.maxOpacity = throttle ? 0.72 : 0.35;
+      p.maxOpacity = throttle ? 0.28 : 0.13;
     } else {
       p.color.setRGB(0.88, 0.88, 0.9); // 4-stroke translucent grey puff
       p.maxOpacity = throttle ? 0.52 : 0.22;
@@ -292,7 +296,7 @@ export class RealisticParticleSystem {
         (Math.random() - 0.5) * (isLaunchBurnout ? 3.5 : 1.5),
         Math.random() * (isLaunchBurnout ? 2.8 : 1.2) + 0.5,
         -throwSpeed - Math.random() * 3.0
-      );
+      ).applyAxisAngle(this.up, this.heading);
 
       p.initialScale = isLaunchBurnout ? 0.35 : 0.2;
       p.maxScale = isLaunchBurnout ? 2.4 : 1.2;
@@ -323,7 +327,7 @@ export class RealisticParticleSystem {
         (Math.random() - 0.5) * 4.5,
         Math.random() * 3.2 + 0.6,
         -Math.random() * 7.0 - 3.0
-      );
+      ).applyAxisAngle(this.up, this.heading);
 
       p.initialScale = 0.2;
       p.maxScale = 0.4;
@@ -433,7 +437,7 @@ export class RealisticParticleSystem {
           p.position.addScaledVector(p.velocity, delta);
 
           // Floor collision clamp
-          const floor = terrainHeight(p.position.x, p.position.z) + 0.05;
+          const floor = (this.flat ? 0 : terrainHeight(p.position.x, p.position.z)) + 0.05;
           if (p.position.y < floor) {
             p.position.y = floor;
             p.velocity.y *= -0.3;
@@ -479,7 +483,7 @@ export class RealisticParticleSystem {
           p.position.addScaledVector(p.velocity, delta);
 
           // Bounce off ground
-          const floor = terrainHeight(p.position.x, p.position.z) + 0.02;
+          const floor = (this.flat ? 0 : terrainHeight(p.position.x, p.position.z)) + 0.02;
           if (p.position.y < floor) {
             p.position.y = floor;
             p.velocity.y = Math.abs(p.velocity.y) * 0.45;

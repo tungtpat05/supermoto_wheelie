@@ -1,3 +1,5 @@
+import { YZ125, PAD, LIMIT, type Controls } from './YZ125.ts';
+import { terrainHeight } from './SteppeTerrain.ts';
 import * as THREE from 'three';
 
 export const CRASH_TIP_DURATION = 0.14;
@@ -7,6 +9,7 @@ const CRASH_FALL_DRAG = 1.5;
 const CRASH_SLIDE_FRICTION = 8.5;
 
 export interface PhysicsState {
+  yz?: ReturnType<YZ125['telemetry']>;
   speed: number; // m/s
   speedKmh: number; // km/h
   rpmRatio: number; // 0.0 - 1.0
@@ -27,6 +30,16 @@ export interface PhysicsState {
 }
 
 export class PhysicsEngine {
+  public yz: YZ125 | null = null;
+  public park = false;
+  private crashDirection = new THREE.Vector2(0, 1);
+
+  setupRide(yamaha: boolean, park: boolean) {
+    this.yz = yamaha ? new YZ125() : null;
+    this.park = park && yamaha;
+    this.reset();
+  }
+
   // State variables
   public speed: number = 0; // m/s
   public pitch: number = 0; // radians
@@ -94,6 +107,7 @@ export class PhysicsEngine {
   }
 
   public reset() {
+    if (this.yz) this.yz = new YZ125();
     this.speed = 0;
     this.pitch = 0;
     this.pitchVelocity = 0;
@@ -114,7 +128,7 @@ export class PhysicsEngine {
 
   public setEngineRunning(running: boolean) {
     this.engineRunning = running;
-    if (!running && !this.isCrashed) {
+    if (!running && !this.isCrashed && !this.yz) {
       this.speed = 0;
       this.pitch = 0;
       this.pitchVelocity = 0;
@@ -124,16 +138,30 @@ export class PhysicsEngine {
 
   public update(
     delta: number,
-    inputs: {
-      throttle: boolean;
-      rearBrake: boolean;
-      steerLeft: boolean;
-      steerRight: boolean;
-    }
+    inputs: Controls
   ): PhysicsState {
     if (this.isCrashed) {
       this.wheelieDistance = 0;
       this.updateCrash(delta);
+      return this.getState();
+    }
+
+    if (this.yz) {
+      const dx = .6 * Math.sin(this.yz.heading), dz = .6 * Math.cos(this.yz.heading);
+      const slope = this.park ? 0 : Math.atan2(
+        terrainHeight(this.positionX + dx, this.positionZ + dz)
+        - terrainHeight(this.positionX - dx, this.positionZ - dz), 1.2);
+      this.yz.step(this, delta, inputs, this.engineRunning, slope);
+      this.balanceAngle = this.yz.balance;
+      const wall = this.park && (this.positionX < PAD.left || this.positionX > PAD.right
+        || this.positionZ < PAD.start || this.positionZ > PAD.end);
+      if (wall || this.pitch >= this.crashAngle) {
+        this.pitch = Math.min(this.pitch, this.crashAngle);
+        this.crashDirection.set(Math.sin(this.yz.heading), Math.cos(this.yz.heading));
+        if (wall) this.speed = 0;
+        this.triggerCrash(wall ? 'Barrier contact' : 'Loop out', 0);
+        this.wheelieDistance = 0;
+      }
       return this.getState();
     }
 
@@ -264,8 +292,13 @@ export class PhysicsEngine {
     const advance = (duration: number, deceleration: number) => {
       const movingTime = Math.min(duration, this.speed / deceleration);
       const distance = this.speed * movingTime - 0.5 * deceleration * movingTime ** 2;
-      this.positionZ += distance;
-      this.positionX = THREE.MathUtils.clamp(this.positionX + distance * this.crashLateralRatio, -200, 200);
+      this.positionZ += distance * (this.yz ? this.crashDirection.y : 1);
+      this.positionX = this.yz ? this.positionX + distance * this.crashDirection.x
+        : THREE.MathUtils.clamp(this.positionX + distance * this.crashLateralRatio, -200, 200);
+      if (this.park) {
+        this.positionX = THREE.MathUtils.clamp(this.positionX, PAD.left, PAD.right);
+        this.positionZ = THREE.MathUtils.clamp(this.positionZ, PAD.start, PAD.end);
+      }
       this.speed = Math.max(0, this.speed - deceleration * duration);
     };
     advance(fallingTime, CRASH_FALL_DRAG);
@@ -292,13 +325,14 @@ export class PhysicsEngine {
 
   public getState(): PhysicsState {
     const pitchDeg = (this.pitch * 180) / Math.PI;
-    const isWheelieActive = this.pitch > 0.25 && !this.isCrashed; // > ~14 degrees
-    const isSweetSpot = pitchDeg >= 45 && pitchDeg <= 75 && !this.isCrashed;
-    const isScrapingFender = pitchDeg >= 76 && !this.isCrashed;
+    const isWheelieActive = (this.yz ? this.wheelieDistance > 0 : this.pitch > 0.25) && !this.isCrashed; // > ~14 degrees
+    const isSweetSpot = (this.yz ? Math.abs(this.pitch - this.balanceAngle) < .095 : pitchDeg >= 45 && pitchDeg <= 75) && !this.isCrashed;
+    const isScrapingFender = (this.yz ? this.pitch >= this.scrapeAngle : pitchDeg >= 76) && !this.isCrashed;
     const speedKmh = Math.round(this.speed * 3.6);
-    const rpmRatio = Math.min(1.0, 0.15 + (speedKmh / 100) * 0.85);
+    const rpmRatio = this.yz ? this.yz.rpm / LIMIT : Math.min(1.0, 0.15 + (speedKmh / 100) * 0.85);
 
     return {
+      yz: this.yz?.telemetry(),
       speed: this.speed,
       speedKmh,
       rpmRatio,

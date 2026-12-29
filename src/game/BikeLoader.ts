@@ -1,3 +1,5 @@
+import { YZRig } from './YZRig';
+import { YZ_ID } from './YZ125';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getBikeConfig } from './BikeConfigs';
@@ -95,12 +97,13 @@ export async function loadBikeModel(
   clonedModel.scale.setScalar(transform.scale);
   bodyGroup.add(clonedModel);
 
-  const wheelRotationEffect = config.wheelVisualConfig
+  const rig = bikeId === YZ_ID ? new YZRig(clonedModel, bodyGroup) : undefined;
+  const wheelRotationEffect = !rig && config.wheelVisualConfig
     ? new WheelRotationEffect(clonedModel, config.wheelVisualConfig)
     : undefined;
 
   // All IK/contact anchors share bodyGroup's local space, including terrain tilt.
-  const rider = new StickRider(getRiderConfig(bikeId), config.color);
+  const rider = new StickRider(getRiderConfig(bikeId), config.color, !!rig);
   const riderGroup = rider.group;
   bodyGroup.add(riderGroup);
 
@@ -115,20 +118,20 @@ export async function loadBikeModel(
   bodyGroup.add(sparksEmitter);
 
   // Exhaust Tip & Exhaust smoke emitter
-  // One neutral emitter for every model: centered under the rear of the tail.
-  const exhaustTip = new THREE.Vector3(0, 0.78, -0.98);
+  // Offset the outlet on the YZ scan.
+  const exhaustTip = rig ? new THREE.Vector3(-.108,.762,-.713) : new THREE.Vector3(0, 0.78, -0.98);
   const exhaustEmitter = new THREE.Group();
   exhaustEmitter.position.copy(exhaustTip);
   bodyGroup.add(exhaustEmitter);
 
-  // Dummy wheel groups so GameCanvas physics / rotation won't break
-  const frontWheel = new THREE.Group();
-  frontWheel.position.set(0, 0.44, 0.85);
-  bodyGroup.add(frontWheel);
-
-  const rearWheel = new THREE.Group();
-  rearWheel.position.set(0, 0.44, -0.85);
-  bodyGroup.add(rearWheel);
+  // The other scans are still single meshes and use the rim overlays.
+  const frontWheel = rig?.front ?? new THREE.Group();
+  const rearWheel = rig?.rear ?? new THREE.Group();
+  if (!rig) {
+    frontWheel.position.set(0,.44,.85);
+    rearWheel.position.set(0,.44,-.85);
+    bodyGroup.add(frontWheel,rearWheel);
+  }
 
   return {
     bikeGroup,
@@ -139,6 +142,7 @@ export async function loadBikeModel(
     fenderTip,
     sparksEmitter,
     exhaustEmitter,
+    rig,
     wheelRotationEffect,
     rider,
   };

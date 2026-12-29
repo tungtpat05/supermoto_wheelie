@@ -1,3 +1,4 @@
+import { GATES, TICK, YZ_ID, type Controls } from '../game/YZ125';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createSupermotoBike, type SupermotoParts } from '../game/SupermotoMesh';
@@ -16,7 +17,14 @@ import { RIDER_DEBUG_ENABLED } from '../game/Rider/RiderConfig';
 
 const QUALITY_KEY = 'supermoto_wheelie_quality';
 
-const SELECTED_BIKE_KEY = 'supermoto_wheelie_selected_bike';
+function readSaved(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function saveSetting(key: string, value: string) {
+  try { localStorage.setItem(key,value); } catch { /* File origins can disable storage. */ }
+}
+const SELECTED_BIKE_KEY = 'supermoto_wheelie_selected_bike_v2';
+const idle = (): Controls => ({ throttle:false, rearBrake:false, steerLeft:false, steerRight:false });
 
 export const GameCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -36,11 +44,11 @@ export const GameCanvas: React.FC = () => {
   const cameraDistanceRef = useRef<number>(4.8);
 
   const [selectedBikeId, setSelectedBikeId] = useState<string>(() => {
-    return getBikeConfig(localStorage.getItem(SELECTED_BIKE_KEY) || DEFAULT_BIKE_ID).id;
+    return getBikeConfig(readSaved(SELECTED_BIKE_KEY) || DEFAULT_BIKE_ID).id;
   });
   const selectedBikeIdRef = useRef<string>(selectedBikeId);
   const [quality, setQuality] = useState<GraphicsQuality>(() => {
-    const saved = localStorage.getItem(QUALITY_KEY);
+    const saved = readSaved(QUALITY_KEY);
     return isGraphicsQuality(saved) ? saved : 'High';
   });
   const qualityRef = useRef(quality);
@@ -59,22 +67,32 @@ export const GameCanvas: React.FC = () => {
   const [helmetError, setHelmetError] = useState('');
 
   // Keyboard Inputs State
-  const inputsRef = useRef({
-    throttle: false,
-    rearBrake: false,
-    steerLeft: false,
-    steerRight: false,
-  });
+  const inputsRef = useRef<Controls>(idle());
+  const [park,setPark] = useState(() => selectedBikeId === YZ_ID);
+  const [pov,setPov] = useState(false);
+  const povRef = useRef(false);
+  const cameraSnap = useRef(true);
+  const held = useRef(new Set<string>());
+  const toggleCamera = useCallback(() => {
+    if (!physicsRef.current.yz) return;
+    povRef.current = !povRef.current;
+    setPov(povRef.current);
+    cameraSnap.current = true;
+  }, []);
 
   const [physicsState, setPhysicsState] = useState<PhysicsState>(() => new PhysicsEngine().getState());
   const [measuredPitchDeg, setMeasuredPitchDeg] = useState(0);
   const [wheelieHistory, setWheelieHistory] = useState<WheelieHistoryRecord[]>([]);
-  const [bestWheelie, setBestWheelie] = useState(0);
+  const recordKey = 'wheelie.best.'+selectedBikeId+'.'+park;
+  const [bestWheelie, setBestWheelie] = useState(() => Number(readSaved(recordKey)) || 0);
+  const [bestTime,setBestTime] = useState(() => Number(readSaved('yz.bestTime')) || 0);
+  useEffect(() => { if (bestWheelie > 0) saveSetting(recordKey,String(bestWheelie)); }, [bestWheelie,recordKey]);
+  useEffect(() => { if (bestTime > 0) saveSetting('yz.bestTime',String(bestTime)); }, [bestTime]);
 
   const changeQuality = useCallback((next: GraphicsQuality) => {
     qualityRef.current = next;
     setQuality(next);
-    localStorage.setItem(QUALITY_KEY, next);
+    saveSetting(QUALITY_KEY, next);
     const preset = QUALITY_PRESETS[next];
     const renderer = rendererRef.current;
     if (renderer) {
@@ -86,6 +104,9 @@ export const GameCanvas: React.FC = () => {
   }, []);
   // Restart Handler (Fixed: reset physics, environment terrain segments, rider and bike transforms)
   const handleRestart = useCallback(() => {
+    held.current.clear();
+    inputsRef.current = idle();
+    cameraSnap.current = true;
     physicsRef.current.reset();
     wheelieHistoryTrackerRef.current.reset();
     environmentRef.current?.reset();
@@ -101,6 +122,7 @@ export const GameCanvas: React.FC = () => {
     physicsRef.current.setEngineRunning(false);
 
     if (bikePartsRef.current) {
+      bikePartsRef.current.rig?.reset();
       bikePartsRef.current.wheelRotationEffect?.reset();
       bikePartsRef.current.bikeGroup.position.set(0, 0, 0);
       bikePartsRef.current.bodyGroup.rotation.set(0, 0, 0);
@@ -109,6 +131,19 @@ export const GameCanvas: React.FC = () => {
 
     setPhysicsState(physicsRef.current.getState());
   }, []);
+
+  const setLocation = useCallback((usePad: boolean) => {
+    const yz = selectedBikeIdRef.current === YZ_ID;
+    physicsRef.current.setupRide(yz, yz && usePad);
+    environmentRef.current?.setPark(yz && usePad);
+    setPark(yz && usePad);
+    povRef.current = false;
+    setPov(false);
+    setWheelieHistory([]);
+    const key = 'wheelie.best.'+selectedBikeIdRef.current+'.'+(yz && usePad);
+    setBestWheelie(Number(readSaved(key)) || 0);
+    handleRestart();
+  }, [handleRestart]);
 
   // Switch Bike Model Handler
   const switchBike = useCallback(async (bikeId: string) => {
@@ -125,10 +160,12 @@ export const GameCanvas: React.FC = () => {
       });
 
       if (!sceneRef.current) {
+        newParts.rig?.dispose();
         newParts.wheelRotationEffect?.dispose();
         newParts.rider.dispose();
         return;
       }
+      bikePartsRef.current?.rig?.dispose();
       bikePartsRef.current?.wheelRotationEffect?.dispose();
       bikePartsRef.current?.rider.dispose();
 
@@ -145,7 +182,8 @@ export const GameCanvas: React.FC = () => {
 
       selectedBikeIdRef.current = bikeId;
       setSelectedBikeId(bikeId);
-      localStorage.setItem(SELECTED_BIKE_KEY, bikeId);
+      setLocation(bikeId === YZ_ID);
+      saveSetting(SELECTED_BIKE_KEY, bikeId);
 
     } catch (err) {
       console.error('Failed to switch bike:', err);
@@ -154,7 +192,7 @@ export const GameCanvas: React.FC = () => {
       bikeLoadingRef.current = false;
       setIsBikeLoading(false);
     }
-  }, []);
+  }, [setLocation]);
 
   // Helmet selection is independent of bike selection; reattach it after any bike load.
   useEffect(() => {
@@ -179,50 +217,54 @@ export const GameCanvas: React.FC = () => {
 
   // Keyboard Event Handlers
   useEffect(() => {
+    const keys = held.current;
+    const sync = () => {
+      const yz = !!physicsRef.current.yz;
+      const has = (code: string) => keys.has(code);
+      inputsRef.current = {
+        throttle: has('KeyW') || (!yz && has('ArrowUp')),
+        rearBrake: has('KeyS') || (!yz && has('ArrowDown')),
+        frontBrake: has('KeyF'), clutch: has('Space'), stand: has('KeyX'),
+        steerLeft: has('KeyA') || has('ArrowLeft'), steerRight: has('KeyD') || has('ArrowRight'),
+        leanForward: has('ArrowUp'), leanBack: has('ArrowDown'),
+      };
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || bikeLoadingRef.current) return;
+      if (e.target instanceof HTMLElement && e.target.closest('select,input,textarea')) return;
+      if (e.target instanceof HTMLElement && e.target.closest('button') && ['Enter','Space'].includes(e.code)) return;
+      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+      if (e.repeat) return;
       audioEngine.init();
-
-      if (e.target instanceof HTMLElement && e.target.closest('select, input, textarea')) return;
-      if (e.target instanceof HTMLElement && e.target.closest('button') && e.code === 'Enter') return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        if (e.repeat) return;
-        const nextRunning = !engineRunningRef.current;
-        engineRunningRef.current = nextRunning;
-        setEngineRunning(nextRunning);
+      if (e.code === 'KeyR') return handleRestart();
+      if (physicsRef.current.isCrashed) return;
+      if (e.code === 'KeyC') return toggleCamera();
+      if (e.code.startsWith('Shift')) {
+        const running = !engineRunningRef.current;
+        engineRunningRef.current = running;
+        setEngineRunning(running);
         setEnginePrompt(false);
-        if (enginePromptTimerRef.current !== null) window.clearTimeout(enginePromptTimerRef.current);
-        audioEngine.setEngineRunning(nextRunning);
-        physicsRef.current.setEngineRunning(nextRunning);
-        if (!nextRunning) environmentRef.current?.clearExhaust();
+        audioEngine.setEngineRunning(running);
+        physicsRef.current.setEngineRunning(running);
+        if (!running) environmentRef.current?.clearExhaust();
         return;
       }
-      const movementKey = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code);
-      if (movementKey && !engineRunningRef.current) {
+      if (e.code === 'KeyE' || e.code === 'KeyQ') {
+        physicsRef.current.yz?.shift(e.code === 'KeyE' ? 1 : -1);
+        return;
+      }
+      if (!engineRunningRef.current && e.code === 'KeyW') {
         setEnginePrompt(true);
         if (enginePromptTimerRef.current !== null) window.clearTimeout(enginePromptTimerRef.current);
         enginePromptTimerRef.current = window.setTimeout(() => setEnginePrompt(false), 1800);
-        return;
       }
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') inputsRef.current.throttle = true;
-      if (e.code === 'KeyS' || e.code === 'ArrowDown') inputsRef.current.rearBrake = true;
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') inputsRef.current.steerLeft = true;
-      if (e.code === 'KeyD' || e.code === 'ArrowRight') inputsRef.current.steerRight = true;
-
-      if (e.code === 'KeyR') {
-        handleRestart();
-      }
+      keys.add(e.code);
+      sync();
     };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') inputsRef.current.throttle = false;
-      if (e.code === 'KeyS' || e.code === 'ArrowDown') inputsRef.current.rearBrake = false;
-      if (e.code === 'KeyA' || e.code === 'ArrowLeft') inputsRef.current.steerLeft = false;
-      if (e.code === 'KeyD' || e.code === 'ArrowRight') inputsRef.current.steerRight = false;
-    };
-
+    const handleKeyUp = (e: KeyboardEvent) => { keys.delete(e.code); sync(); };
     const releaseInputs = () => {
-      inputsRef.current = { throttle: false, rearBrake: false, steerLeft: false, steerRight: false };
+      keys.clear();
+      inputsRef.current = idle();
     };
     window.addEventListener('blur', releaseInputs);
     window.addEventListener('keydown', handleKeyDown);
@@ -234,7 +276,7 @@ export const GameCanvas: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [handleRestart]);
+  }, [handleRestart,toggleCamera]);
 
   // Pointer / Mouse Camera Look Handlers
   const onPointerDown = useCallback((e: React.PointerEvent) => {
@@ -322,6 +364,8 @@ export const GameCanvas: React.FC = () => {
     const initialBikeId = selectedBikeIdRef.current;
     const initialConfig = getBikeConfig(initialBikeId);
     physicsRef.current.applyBikeTuning(initialConfig.physics);
+    physicsRef.current.setupRide(initialBikeId === YZ_ID, initialBikeId === YZ_ID);
+    environment.setPark(initialBikeId === YZ_ID);
     physicsRef.current.setEngineRunning(false);
     audioEngine.setSoundProfile(initialConfig.soundType);
     audioEngine.setEngineRunning(false);
@@ -330,12 +374,14 @@ export const GameCanvas: React.FC = () => {
     loadBikeModel(initialBikeId, progress => { if (!disposed) setLoadProgress(progress); })
       .then((parts) => {
         if (disposed) {
+          parts.rig?.dispose();
           parts.wheelRotationEffect?.dispose();
           parts.rider.dispose();
           return;
         }
         if (sceneRef.current) {
           if (bikePartsRef.current) {
+            bikePartsRef.current.rig?.dispose();
             bikePartsRef.current.wheelRotationEffect?.dispose();
             bikePartsRef.current.rider.dispose();
             sceneRef.current.remove(bikePartsRef.current.bikeGroup);
@@ -379,12 +425,16 @@ export const GameCanvas: React.FC = () => {
     let fpsTime = 0;
     let fpsFrames = 0;
     let wasCrashed = false;
+    let accumulator = 0;
+    let sparks = 0;
+    const riderEye = new THREE.Vector3();
+    const aim = new THREE.Vector3();
     const crashPose = new BikeCrashPose();
 
     // Animation Game Loop
     const animate = (time: number) => {
       const frameSeconds = (time - lastTime) / 1000;
-      const delta = Math.min(0.1, frameSeconds);
+      const delta = document.hidden ? 0 : Math.max(0,Math.min(0.1, frameSeconds));
       if (frameSeconds < 1 && !document.hidden) {
         fpsTime += frameSeconds;
         fpsFrames++;
@@ -403,15 +453,26 @@ export const GameCanvas: React.FC = () => {
       const physics = physicsRef.current;
       const inputs = inputsRef.current;
 
-      // Update Physics Engine
-      const state = physics.update(delta, inputs);
-
-      const completedWheelieDistance = wheelieHistoryTrackerRef.current.update(state, engineRunningRef.current);
-      if (completedWheelieDistance !== null) {
-        setWheelieHistory(current => [{ timestamp: Date.now(), distance: completedWheelieDistance }, ...current]);
-        setBestWheelie(current => Math.max(current, completedWheelieDistance));
+      accumulator += Math.max(0,delta);
+      while (accumulator >= TICK - 1e-10) {
+        const count = physics.yz?.gates ?? 0;
+        const frame = physics.update(TICK, inputs);
+        if (count < GATES.length && frame.yz?.gates === GATES.length) {
+          const time = frame.yz.elapsed;
+          setBestTime(current => current ? Math.min(current,time) : time);
+        }
+        const completed = wheelieHistoryTrackerRef.current.update(frame, engineRunningRef.current);
+        if (completed !== null) {
+          setWheelieHistory(current => [{timestamp: Date.now(),distance:completed},...current].slice(0,12));
+          setBestWheelie(current => Math.max(current,completed));
+        }
+        accumulator -= TICK;
       }
-
+      const state = physics.getState();
+      const yz = physics.yz;
+      const heightAt = physics.park ? () => 0 : terrainHeight;
+      const yaw = yz?.heading ?? 0;
+      const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw);
       // Throttle HUD state updates to ~20 FPS (every 0.05s)
       hudUpdateTimer += delta;
       if (hudUpdateTimer >= 0.05) {
@@ -421,35 +482,23 @@ export const GameCanvas: React.FC = () => {
 
       // --- Update Audio ---
       if (engineRunningRef.current) {
-        audioEngine.updateEngine(state.rpmRatio, inputs.throttle);
+        audioEngine.updateEngine(state.rpmRatio, inputs.throttle && !state.isCrashed);
       }
 
       const currentBikeParts = bikePartsRef.current;
       currentBikeParts?.wheelRotationEffect?.update(delta, state.speed, state.pitch <= 0, state.isCrashed);
 
-      if (state.isScrapingFender) {
-        audioEngine.setScrapeVolume(0.35);
-        if (currentBikeParts) {
-          const worldPos = new THREE.Vector3();
-          currentBikeParts.sparksEmitter.getWorldPosition(worldPos);
-          environment.emitSparks(worldPos, 6);
-        }
-      } else {
-        audioEngine.setScrapeVolume(0);
-      }
-
-      // Tire contact follows the same continuous surface as the rendered terrain.
-      const rearZ = state.positionZ - 0.85;
-      const rearHeight = terrainHeight(state.positionX, rearZ);
-      const frontHeight = terrainHeight(state.positionX, state.positionZ + 0.85);
-      const terrainPitch = Math.atan2(frontHeight - rearHeight, 1.7);
+      const rearZ = state.positionZ - (yz ? 0 : .85);
+      const rearHeight = heightAt(state.positionX, rearZ);
+      const frontHeight = heightAt(state.positionX+forwardX*1.255, state.positionZ+(yz ? forwardZ*1.255 : .85));
+      const terrainPitch = Math.atan2(frontHeight - rearHeight, yz ? 1.255 : 1.7);
       const groundHeight = rearHeight + 0.85 * Math.sin(terrainPitch);
       // Measure the visible wheel-axle line after terrain tilt is applied.
       // This keeps the HUD aligned with the actual bike orientation on slopes.
       // Keep the grounded state at 0°, while including the terrain tilt once
       // the front wheel is genuinely lifted and the visible axle line rotates.
       const measuredPitchDeg = THREE.MathUtils.radToDeg(
-        state.pitch + (state.pitch > 0.05 ? terrainPitch : 0)
+        state.pitch + (!yz && state.pitch > 0.05 ? terrainPitch : 0)
       );
       if (hudUpdateTimer === 0) setMeasuredPitchDeg(measuredPitchDeg);
       if (state.isCrashed && !wasCrashed) {
@@ -464,21 +513,31 @@ export const GameCanvas: React.FC = () => {
 
         if (!state.isCrashed) {
           crashPose.reset();
-          currentBikeParts.bikeGroup.position.set(state.positionX, rearHeight + rearWheelOffset, state.positionZ);
-          // In Three.js: -pitch lifts front (+Z) up around rear axle (-Z)!
-          currentBikeParts.bodyGroup.rotation.x = -state.pitch - terrainPitch;
-          currentBikeParts.bodyGroup.rotation.z = state.roll;
-
-          const wheelRotationSpeed = state.speed * delta * 2.4;
-          currentBikeParts.frontWheel.rotation.x += wheelRotationSpeed;
-          currentBikeParts.rearWheel.rotation.x += wheelRotationSpeed;
-
-          // Rider inherits bodyGroup's pose, so hands/feet remain on their anchors.
+          if (yz && currentBikeParts.rig) {
+            currentBikeParts.rig.update(delta,physics,yz,currentBikeParts.bikeGroup,
+              currentBikeParts.bodyGroup,currentBikeParts.rider);
+          } else {
+            currentBikeParts.bikeGroup.position.set(state.positionX, rearHeight + rearWheelOffset, state.positionZ);
+            currentBikeParts.bodyGroup.rotation.x = -state.pitch - terrainPitch;
+            currentBikeParts.bodyGroup.rotation.z = state.roll;
+            const wheelRotationSpeed = state.speed * delta * 2.4;
+            currentBikeParts.frontWheel.rotation.x += wheelRotationSpeed;
+            currentBikeParts.rearWheel.rotation.x += wheelRotationSpeed;
+          }
         } else {
           crashPose.update(currentBikeParts, physics);
         }
       }
 
+      environment.setHeading(yaw);
+      audioEngine.setScrapeVolume(state.isScrapingFender ? .35 : 0);
+      if (state.isScrapingFender && currentBikeParts) {
+        const p = currentBikeParts.sparksEmitter.getWorldPosition(new THREE.Vector3());
+        p.y = heightAt(p.x,p.z) + .015;
+        sparks += 350 * delta;
+        environment.emitSparks(p, Math.floor(sparks));
+        sparks %= 1;
+      }
       // Emit after applying this frame's transforms, so effects stay attached to the bike.
       if (currentBikeParts && !state.isCrashed) {
         const config = getBikeConfig(selectedBikeIdRef.current);
@@ -487,15 +546,29 @@ export const GameCanvas: React.FC = () => {
         if (engineRunningRef.current) {
           environment.emitExhaust(exhaustPos, state.rpmRatio, inputs.throttle, config.engineCategory === '2-Stroke', delta);
         }
-        environment.emitRidingDust(new THREE.Vector3(state.positionX, rearHeight + 0.045, rearZ), state.speed, inputs.throttle, delta);
+        if ((!physics.park && (!yz || state.speed > .1)) || (yz && yz.rearSlip > .35)) {
+          environment.emitRidingDust(new THREE.Vector3(state.positionX, rearHeight+.045, rearZ),
+            state.speed, inputs.throttle, delta);
+        }
       }
       // --- Update Dynamic Camera with Mouse Orbit & Centered Target ---
-      const targetX = state.positionX;
+      const targetX = state.positionX + (yz ? forwardX*.46 : 0);
       const targetY = groundHeight + 1.1 + state.pitch * 0.4;
-      const targetZ = state.positionZ;
+      const targetZ = state.positionZ + (yz ? forwardZ*.46 : 0);
 
-      if (!state.isCrashed) {
-        const currentYaw = orbitYawRef.current;
+      const helmetView = !!(yz && povRef.current && currentBikeParts && !state.isCrashed);
+      if (currentBikeParts) currentBikeParts.rider.helmetAnchor.visible = !helmetView;
+      camera.near = helmetView ? .027 : .1;
+      camera.fov = THREE.MathUtils.damp(camera.fov, (helmetView ? 91 : 55) + state.speed*.27, 8, delta);
+      camera.updateProjectionMatrix();
+      if (helmetView && currentBikeParts) {
+        currentBikeParts.rider.helmetAnchor.getWorldPosition(riderEye);
+        riderEye.x += forwardX*.027;
+        riderEye.z += forwardZ*.027;
+        camera.position.copy(riderEye);
+        camera.rotation.set(-.405 + state.pitch * .43 + terrainPitch, yaw + Math.PI, -state.roll*.37,'YXZ');
+      } else if (!state.isCrashed) {
+        const currentYaw = orbitYawRef.current - yaw;
         const currentPitch = orbitPitchRef.current;
         const dist = cameraDistanceRef.current + state.pitch * 0.3;
 
@@ -510,21 +583,20 @@ export const GameCanvas: React.FC = () => {
         const offsetZ = -cosYaw * cosPitch * dist;
 
         const targetCamX = targetX + offsetX;
-        const targetCamY = Math.max(terrainHeight(targetCamX, targetZ + offsetZ) + 0.4, targetY + offsetY);
+        const targetCamY = Math.max(heightAt(targetCamX, targetZ + offsetZ) + 0.4, targetY + offsetY);
         const targetCamZ = targetZ + offsetZ;
 
-        camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, 12 * delta);
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, 12 * delta);
-        camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, 12 * delta);
-
-        // Character remains strictly centered in viewport frame
-        camera.lookAt(targetX, targetY, targetZ);
+        const response = cameraSnap.current ? 1 : 1 - Math.exp(-12*delta);
+        camera.position.lerp(aim.set(targetCamX,targetCamY,targetCamZ),response);
+        camera.lookAt(targetX,targetY,targetZ);
+        cameraSnap.current = false;
       } else {
+        if (povRef.current && yz) camera.position.set(targetX - forwardX*4,groundHeight+2,targetZ-forwardZ*4);
         camera.lookAt(targetX, groundHeight + 0.5, targetZ);
       }
 
       // --- Update Terrain Environment ---
-      environment.update(state.positionZ, delta, state.positionX);
+      environment.update(state.positionZ, delta, state.positionX,yz?.nextGate);
 
       renderer.render(scene, camera);
       animationFrameId = requestAnimationFrame(animate);
@@ -540,6 +612,7 @@ export const GameCanvas: React.FC = () => {
         container.removeChild(renderer.domElement);
       }
       environment.dispose();
+      bikePartsRef.current?.rig?.dispose();
       bikePartsRef.current?.wheelRotationEffect?.dispose();
       bikePartsRef.current?.rider.dispose();
       bikePartsRef.current = null;
@@ -563,6 +636,7 @@ export const GameCanvas: React.FC = () => {
     >
       <div ref={containerRef} className="three-canvas-container" />
       <HUD
+        bestTime={bestTime} park={park} pov={pov} onLocation={setLocation} onCamera={toggleCamera}
         physicsState={physicsState}
         measuredPitchDeg={measuredPitchDeg}
         fps={fps}

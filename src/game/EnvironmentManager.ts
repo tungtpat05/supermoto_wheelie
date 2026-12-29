@@ -1,3 +1,4 @@
+import { StuntPark } from './StuntPark';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { RealisticParticleSystem } from './RealisticParticleSystem';
@@ -28,6 +29,18 @@ export class EnvironmentManager {
   private groundTexture: THREE.Texture;
   private environmentTexture: THREE.Texture | null = null;
   private disposed = false;
+  private park?: StuntPark;
+  setPark(enabled: boolean) {
+    if (!!this.park === enabled) return;
+    this.park?.dispose();
+    this.park = enabled ? new StuntPark() : undefined;
+    if (this.park) this.scene.add(this.park.group);
+    this.vegetation.group.visible = !enabled;
+    for (const tile of this.tiles) tile.ground.visible = tile.shrubs.visible = !enabled;
+    this.particleSystem.dispose();
+    this.particleSystem = new RealisticParticleSystem(this.scene,enabled);
+    this.scene.fog = new THREE.FogExp2(0xbfcfdc, enabled ? .0028 : .0007);
+  }
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -129,6 +142,8 @@ export class EnvironmentManager {
     tile.shrubs.computeBoundingSphere();
   }
 
+  public setHeading(yaw: number) { this.particleSystem.heading = yaw; }
+
   public emitExhaust(pos: THREE.Vector3,rpm: number,throttle: boolean,twoStroke: boolean,delta: number) {
     this.particleSystem.emitExhaust(pos,rpm,throttle,twoStroke,delta);
   }
@@ -150,23 +165,24 @@ export class EnvironmentManager {
   }
 
   public reset() {
-    this.tiles.forEach((tile,i) => this.placeTile(tile,(i-3)*LENGTH));
+    if (!this.park) this.tiles.forEach((tile,i) => this.placeTile(tile,(i-3)*LENGTH));
     this.particleSystem.reset();
     this.update(0,0,0);
   }
 
-  public update(playerZ: number,delta: number,playerX = 0) {
-    for (const tile of this.tiles) {
+  public update(playerZ: number,delta: number,playerX = 0, nextGate = 0) {
+    this.park?.update(nextGate);
+    if (!this.park) for (const tile of this.tiles) {
       let z = tile.ground.position.z;
       while (z < playerZ-3.5*LENGTH) z += COUNT*LENGTH;
       while (z > playerZ+8.5*LENGTH) z -= COUNT*LENGTH;
       if (z !== tile.ground.position.z) this.placeTile(tile,z);
     }
-    this.vegetation.update(playerX,playerZ);
+    if (!this.park) this.vegetation.update(playerX,playerZ);
     this.sky.position.set(playerX,0,playerZ);
     // A little parallax in both axes makes the ridgelines feel distant, not painted.
     this.backdrop.position.set(playerX+Math.sin(playerX*.0015)*50,0,playerZ+Math.sin(playerZ*.001)*40);
-    this.sun.target.position.set(playerX,terrainHeight(playerX,playerZ),playerZ);
+    this.sun.target.position.set(playerX,this.park ? 0 : terrainHeight(playerX,playerZ),playerZ);
     this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIRECTION,112);
     this.wind.value += delta;
     this.particleSystem.update(delta);
@@ -177,6 +193,7 @@ export class EnvironmentManager {
     if (this.scene.environment === this.environmentTexture) this.scene.environment = null;
     this.environmentTexture?.dispose();
     this.groundTexture.dispose();
+    this.park?.dispose();
     this.vegetation.dispose();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();

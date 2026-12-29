@@ -1,3 +1,4 @@
+import { GATES, LIMIT } from '../game/YZ125';
 import React, { useState } from 'react';
 import { audioEngine } from '../audio/AudioEngine';
 import { BIKES_DATABASE } from '../game/BikeConfigs';
@@ -8,6 +9,11 @@ import { HELMETS_DATABASE } from '../game/Rider/HelmetConfig';
 import { CrashCountdown } from './CrashCountdown';
 
 interface HUDProps {
+  bestTime: number;
+  park: boolean;
+  pov: boolean;
+  onLocation: (park: boolean) => void;
+  onCamera: () => void;
   physicsState: PhysicsState;
   measuredPitchDeg: number;
   fps: number;
@@ -37,115 +43,104 @@ const formatRecordTime = (timestamp: number) => {
 };
 
 export const HUD: React.FC<HUDProps> = ({
-  physicsState, measuredPitchDeg, fps, engineRunning, enginePrompt, quality, onQualityChange, selectedBikeId, onBikeChange,
+  bestTime, park, pov, onLocation, onCamera, physicsState, measuredPitchDeg, fps, engineRunning, enginePrompt, quality, onQualityChange, selectedBikeId, onBikeChange,
   isBikeLoading, loadProgress, bikeError, onRestart,
   wheelieHistory, bestWheelie,
   selectedHelmetId, onHelmetChange, helmetLoading, helmetError,
 }) => {
   const [isMuted, setIsMuted] = useState(() => audioEngine.getMuted());
   const pitch = Math.min(90, Math.max(0, measuredPitchDeg));
-  const status = physicsState.isCrashed ? 'Crashed'
-    : pitch >= 76 ? 'Scraping fender · reduce pitch'
-    : pitch >= 45 && pitch <= 75 ? 'Balanced'
-    : pitch > 0 ? 'Wheelieing' : 'Front wheel grounded';
-
+  const [showMenu,setShowMenu] = useState(false);
+  const [help,setHelp] = useState(false);
+  const yz = physicsState.yz;
+  const gate = yz && park ? GATES[yz.nextGate] : undefined;
+  const distance = gate ? Math.max(0,Math.round(gate.z - physicsState.positionZ)) : 0;
+  const bike = BIKES_DATABASE.find(b => b.id === selectedBikeId);
+  const status = physicsState.isCrashed ? physicsState.crashReason : physicsState.isScrapingFender ? 'Scraping'
+    : physicsState.isSweetSpot ? 'Balance' : pitch > 0 ? 'Wheelie' : 'Grounded';
+  const rpm = Math.round(100 * (yz ? yz.rpm / LIMIT : physicsState.rpmRatio));
+  const stopFocus = (e: React.MouseEvent) => (e.target as HTMLElement).blur();
   return (
     <div className="ride-hud" onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
-      <div className="ride-top">
-        <div className="ride-stats">
-          <div className="hud-panel ride-distance" title="Wheelie distance per attempt. Resets to 0 when front wheel touches down.">
-            <span className="hud-caption">DISTANCE</span>
-            <span className="distance-number" data-testid="wheelie-distance">{physicsState.wheelieDistance.toFixed(1)} <small>m</small></span>
-          </div>
-          <div className="hud-panel ride-speed" aria-label="Speed">
-            <span className="hud-caption">KM/H</span><strong>{physicsState.speedKmh}</strong>
-          </div>
+      <header className="ride-top">
+        <div className="brand panel">
+          <i className="stripe" />
+          <div><b>{bike?.name}</b><small>{park ? 'Industrial park' : 'Grassland'} · {bike?.engineCategory}</small></div>
         </div>
-        <nav className="ride-menu" aria-label="Game settings">
-          <div className="hud-panel menu-item fps-item" aria-label="Frame rate">
-            <span className="hud-caption">FPS</span><span className="fps-number">{fps || '—'}</span>
-          </div>
-          <label className="hud-panel menu-item">
-            <span className="hud-caption">QUALITY</span>
-            <select aria-label="Quality" value={quality} onChange={e => onQualityChange(e.target.value as GraphicsQuality)}>
-              {Object.keys(QUALITY_PRESETS).map(level => <option key={level} value={level}>{level}</option>)}
-            </select>
-          </label>
-          <div className="bike-helmet-controls">
-            <label className="hud-panel menu-item bike-item">
-              <span className="hud-caption">BIKE</span>
-              <select aria-label="Bike" value={selectedBikeId} disabled={isBikeLoading} onChange={e => onBikeChange(e.target.value)}>
-                {BIKES_DATABASE.map(bike => <option key={bike.id} value={bike.id}>{bike.name}</option>)}
-              </select>
-            </label>
-            <label className="hud-panel menu-item helmet-item" title={helmetError || undefined}>
-              <span className="hud-caption">HELMET</span>
-              <select aria-label="Helmet" value={selectedHelmetId} onChange={e => onHelmetChange(e.target.value)}>
-                {HELMETS_DATABASE.length === 0 && <option value="">No helmet</option>}
-                {HELMETS_DATABASE.map(helmet => <option key={helmet.id} value={helmet.id}>{helmet.name}</option>)}
-              </select>
-              {(helmetLoading || helmetError) && <span className="helmet-status" role="status">
-                {helmetError ? 'Helmet load error' : 'Loading…'}
-              </span>}
-            </label>
-          </div>
-          <div className="hud-panel menu-item sound-item">
-            <span className="hud-caption">SOUND</span>
-            <button type="button" aria-label="Sound" aria-pressed={!isMuted} onClick={() => {
-              audioEngine.init();
-              setIsMuted(audioEngine.toggleMute());
-            }}>{isMuted ? 'Off' : 'On'}</button>
-            <span className={`engine-state ${engineRunning ? 'engine-on' : ''}`}>ENGINE {engineRunning ? 'ON' : 'OFF'}</span>
-          </div>
+        <nav className="controls panel" onClick={stopFocus}>
+          <small>{fps || '–'} FPS</small>
+          {yz && <button onClick={onCamera} title="Switch camera (C)">{pov ? 'Helmet' : 'Chase'} <kbd>C</kbd></button>}
+          <button aria-label="Sound" onClick={() => { audioEngine.init(); setIsMuted(audioEngine.toggleMute()); }}>
+            {isMuted ? 'Muted' : 'Sound'}</button>
+          <button aria-expanded={help} onClick={() => { setHelp(!help); setShowMenu(false); }}>Keys</button>
+          <button aria-expanded={showMenu} onClick={() => { setShowMenu(!showMenu); setHelp(false); }}>Garage</button>
         </nav>
-        {(isBikeLoading || bikeError) && <div className="hud-panel bike-notice" role="status">
-          {isBikeLoading ? `Loading bike · ${Math.round(loadProgress)}%` : bikeError}
-        </div>}
-      </div>
-      <section className="hud-panel ride-history" aria-label="Wheelie history">
-        <div className="history-best">
-          <span className="hud-caption">BEST WHEELIE</span>
-          <strong>Best: {bestWheelie.toFixed(1)} <small>m</small></strong>
-        </div>
-        <div className="history-list" aria-live="polite">
-          {wheelieHistory.length === 0 ? (
-            <span className="history-empty">No wheelies yet</span>
-          ) : wheelieHistory.map((record, index) => (
-            <div className="history-record" key={`${record.timestamp}-${index}`}>
-              <time dateTime={new Date(record.timestamp).toISOString()}>{formatRecordTime(record.timestamp)}:</time>
-              <span>{record.distance.toFixed(1)} m</span>
-            </div>
-          ))}
-        </div>
+      </header>
+      {showMenu && <section className="panel garage">
+        <label>Bike<select aria-label="Bike" disabled={isBikeLoading} value={selectedBikeId}
+          onChange={e => { onBikeChange(e.target.value); e.target.blur(); }}>
+          {BIKES_DATABASE.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select></label>
+        {yz && <label>Location<select aria-label="Location" value={park ? 'park' : 'field'} disabled={isBikeLoading}
+          onChange={e => { onLocation(e.target.value === 'park'); e.target.blur(); }}>
+          <option value="park">Industrial park</option><option value="field">Grassland</option>
+        </select></label>}
+        <label>Helmet<select aria-label="Helmet" value={selectedHelmetId} onChange={e => { onHelmetChange(e.target.value); e.target.blur(); }}>
+          {HELMETS_DATABASE.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
+        </select></label>
+        <label>Quality<select aria-label="Quality" value={quality} onChange={e => { onQualityChange(e.target.value as GraphicsQuality); e.target.blur(); }}>
+          {Object.keys(QUALITY_PRESETS).map(q => <option key={q}>{q}</option>)}
+        </select></label>
+        <button onClick={e => { onRestart(); setShowMenu(false); stopFocus(e); }}>Restart run <kbd>R</kbd></button>
+        {helmetLoading && <small>Fitting helmet…</small>}
+        {park && <small>Best 6 / 6 · {bestTime ? bestTime.toFixed(2)+' s' : 'No time'}</small>}
+        <small>Recent wheelies</small>
+        {wheelieHistory.length === 0 ? 'No completed runs' : wheelieHistory.slice(0,5).map(w =>
+          <div key={w.timestamp}>{formatRecordTime(w.timestamp)} · {w.distance.toFixed(1)} m</div>)}
+        <div className="links"><a href="https://github.com/tungtpat05/supermoto_wheelie" target="_blank" rel="noopener noreferrer">Source</a>
+          <a href="https://www.facebook.com/nguyentungtpat" target="_blank" rel="noopener noreferrer">Author</a></div>
+      </section>}
+      {help && <section className="panel garage help">
+        <b>Ride controls</b>
+        <div><kbd>Shift</kbd> Engine &nbsp; <kbd>R</kbd> Restart</div>
+        <div><kbd>W</kbd> Throttle &nbsp; <kbd>S</kbd> Rear brake</div>
+        <div><kbd>A D</kbd> Steer &nbsp; Drag / scroll to orbit</div>
+        {yz && <>
+          <div><kbd>Space</kbd> Clutch &nbsp; <kbd>F</kbd> Front brake</div>
+          <div><kbd>Q E</kbd> Shift down / up</div>
+          <div><kbd>↑ ↓</kbd> Lean forward / back</div>
+          <div><kbd>X</kbd> Stand &nbsp; <kbd>C</kbd> Camera</div>
+          <small>Practice</small>
+          <p>Hold Space + W to build revs. Release Space and lean back with ↓. Ease off W as the meter rises. Tap S to bring the front down.</p>
+          <p>Hold the green zone, clear gates on one wheel and land softly to bank points.</p>
+        </>}
+      </section>}
+      {(isBikeLoading || bikeError || helmetError) && <div className="panel toast" role="status">
+        {isBikeLoading ? 'Loading bike  ' + Math.round(loadProgress) + '%' : bikeError || helmetError}</div>}
+      {yz && park && !showMenu && !help && <section className="route panel">
+        <div className="pips">{GATES.map((_,i) => <i key={i} className={i < yz.nextGate ? 'past' : i === yz.nextGate ? 'now' : ''} />)}</div>
+        <strong>{gate ? 'Gate 0' + (yz.nextGate + 1) + '  /  ' + distance + ' m' : 'Finish  ·  ' + yz.gates + ' / 6'}</strong>
+        <small>{yz.elapsed.toFixed(2)} s{!gate && ' · R retry'}</small>
+      </section>}
+      {!isBikeLoading && !physicsState.isCrashed && (!engineRunning || enginePrompt || yz?.feedback) &&
+        <div className="instruction panel">{!engineRunning ? <><kbd>Shift</kbd> Start engine</> : yz?.feedback}</div>}
+      <section className="run panel">
+        <small>Wheelie distance</small>
+        <strong data-testid="wheelie-distance">{physicsState.wheelieDistance.toFixed(1)} <em>m</em></strong>
+        <div className="record">Best {bestWheelie.toFixed(1)} m {yz && <span>{yz.score || yz.lastScore} pts</span>}</div>
+        <div className="meter"><i style={{ left: yz ? (yz.balance-5.44)/.9+'%' : '50%', width:yz?'12.1%':'33.3%' }}/>
+          <b style={{left: pitch/.9+'%'}}/></div>
+        <div className="record"><span>{status} {Math.round(pitch)}°</span>{yz && <span>Hold {yz.hold.toFixed(1)} s</span>}</div>
       </section>
-      {enginePrompt && <div className="engine-prompt" role="status">Press <kbd>Shift</kbd> to start engine</div>}
-
-      <div className="ride-bottom-left">
-        <section className="hud-panel ride-pitch" aria-label="Pitch angle">
-          <div className="pitch-heading"><span className="hud-caption">PITCH ANGLE</span><strong>{Math.round(pitch)}°</strong></div>
-          <div className="pitch-track" role="meter" aria-label="Pitch angle" aria-valuenow={Math.round(pitch)} aria-valuemin={0} aria-valuemax={90}>
-            <span className="pitch-safe-zone" />
-            <span className="pitch-needle" style={{ left: `${Math.min(99, Math.max(1, pitch / 90 * 100))}%` }} />
-          </div>
-          <div className="pitch-foot"><span className={physicsState.isScrapingFender ? 'pitch-warning' : ''}>{status}</span><span>90°</span></div>
-        </section>
-        <div className="hud-panel ride-help" aria-label="Controls guide">
-          <span className="help-mark" title="Controls guide">?</span>
-          <span><kbd>W / ↑</kbd> — Throttle</span>
-          <span><kbd>S / ↓</kbd> — Brake</span>
-          <span><kbd>A / D</kbd> — Steer</span>
-          <span><kbd>Shift</kbd> — Engine On/Off</span>
-          <span><kbd>Drag</kbd> — Orbit</span>
-          <span><kbd>Scroll</kbd> — Zoom</span>
-          <button type="button" onClick={onRestart} title="Restart (R)"><kbd>R</kbd> — Restart</button>
-        </div>
-      </div>
-      <nav className="ride-links" aria-label="Project links">
-        <a className="hud-panel ride-link" href="https://github.com/tungtpat05/supermoto_wheelie" target="_blank" rel="noopener noreferrer">Source</a>
-        <a className="hud-panel ride-link" href="https://www.facebook.com/nguyentungtpat" target="_blank" rel="noopener noreferrer">Author</a>
-      </nav>
-
-      {physicsState.isCrashed && <CrashCountdown onRestart={onRestart} />}
+      <section className="instruments panel">
+        <div className="speed"><div className="gear">{yz?.gear ?? 'A'}</div>
+          <strong>{physicsState.speedKmh}</strong><small>km/h</small></div>
+        <div className="rev"><i style={{width: (engineRunning ? Math.min(rpm,100) : 0)+'%', background:rpm>94?'#ff5936':undefined}}/></div>
+        <div className="record"><span>{engineRunning ? yz ? yz.rpm + ' RPM' : 'Running' : 'Engine off'}</span>
+          {yz && <span>{yz.clutch > .5 ? 'Clutch in' : Math.round(yz.gas*100)+'% gas'}</span>}</div>
+      </section>
+      <div className="hints panel">{yz ? 'W Gas   ·   Space Clutch   ·   ↓ Lean back   ·   S Brake   ·   Q / E Shift' : 'W Gas   ·   S Brake   ·   A / D Steer   ·   R Restart'}</div>
+      {physicsState.isCrashed && <CrashCountdown onRestart={onRestart}/>}
     </div>
   );
 };

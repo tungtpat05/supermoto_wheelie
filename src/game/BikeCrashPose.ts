@@ -66,9 +66,9 @@ export class BikeCrashPose {
     if (this.body !== parts.bodyGroup || this.helmet !== parts.rider.helmetAnchor.children[0]) this.capture(parts);
     parts.rider.setCrashPose(THREE.MathUtils.smoothstep(physics.crashTime, .12, .7));
     const x = physics.positionX, z = physics.positionZ;
-    const slope = Math.atan2(terrainHeight(x, z + .85) - terrainHeight(x, z - .85), 1.7);
+    const slope = physics.park ? 0 : Math.atan2(terrainHeight(x, z + .85) - terrainHeight(x, z - .85), 1.7);
     parts.bodyGroup.rotation.set(physics.bikeCrashRotation.x - slope,
-      physics.bikeCrashRotation.y, physics.bikeCrashRotation.z);
+      physics.yz?.heading ?? physics.bikeCrashRotation.y, physics.bikeCrashRotation.z, physics.yz ? 'YXZ' : 'XYZ');
     parts.bikeGroup.position.set(x, 0, z);
     parts.bikeGroup.updateWorldMatrix(true, true);
     let supportHeight = -Infinity;
@@ -76,7 +76,7 @@ export class BikeCrashPose {
       for (const local of points) {
         this.point.copy(local).applyMatrix4(mesh.matrixWorld);
         supportHeight = Math.max(supportHeight,
-          terrainHeight(this.point.x, this.point.z) - this.point.y);
+          (physics.park ? 0 : terrainHeight(this.point.x, this.point.z)) - this.point.y);
       }
     }
     // Both the rider and bike settle against the terrain; the old wheelie height

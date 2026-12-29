@@ -20,7 +20,7 @@ export interface BikeConfig {
 
 const tunedModels: Record<string, Partial<Pick<BikeConfig, 'color' | 'engineCategory' | 'soundType' | 'modelTransform' | 'physics'>>> = {
   fantic_xxf_450: { color: '#ef4444', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.08], riderOffset: [0, .88, -.15] } },
-  yamaha_yz125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .56, fenderTip: [0, .88, -1.05], riderOffset: [0, .88, -.15] } },
+  yamaha_yz_125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.05], riderOffset: [0, .88, -.15] } },
 };
 const defaultPhysics: BikePhysicsTuning = { maxSpeed: 25.5, accelerationPower: 8.5, brakePower: 22, throttlePitchTorque: 4, leanPitchTorque: 3, brakePitchTorque: 7.5, balanceAngle: .98, scrapeAngle: 1.36, crashAngle: Math.PI / 2 };
 const genericTransform: BikeConfig['modelTransform'] = { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.08], riderOffset: [0, .88, -.15] };
@@ -33,11 +33,13 @@ function displayName(id: string): string {
   }).join(' ');
 }
 
-export const BIKES_DATABASE: BikeConfig[] = Object.entries(modelFiles).map(([path, modelUrl], index) => {
+export const BIKES_DATABASE: BikeConfig[] = Object.entries(modelFiles)
+.filter(([path]) => import.meta.env.MODE !== 'yz-offline' || fileId(path) === 'yamaha_yz_125')
+.map(([path, modelUrl], index) => {
   const id = fileId(path); const tuned = tunedModels[id] || {};
   const engineCategory = tuned.engineCategory || (/(2t|2-stroke|two[_-]?stroke)/i.test(id) ? '2-Stroke' : '4-Stroke');
   return { id, name: displayName(id), brand: id.split(/[_-]/)[0].toUpperCase(), engine: 'Dirt bike', engineCategory, color: tuned.color || ['#eab308', '#22c55e', '#a855f7', '#f97316'][index % 4], soundType: tuned.soundType || (engineCategory === '2-Stroke' ? '2stroke_heavy' : '4stroke_deep'), modelType: 'glb' as const, modelUrl, modelTransform: { ...genericTransform, ...tuned.modelTransform }, physics: { ...defaultPhysics, ...tuned.physics }, wheelVisualConfig: WHEEL_VISUAL_CONFIGS[id] };
 }).sort((a, b) => a.name.localeCompare(b.name));
 
-export const DEFAULT_BIKE_ID = BIKES_DATABASE[0]?.id || '';
+export const DEFAULT_BIKE_ID = BIKES_DATABASE.find(b => b.id === 'yamaha_yz_125')?.id || BIKES_DATABASE[0]?.id || '';
 export function getBikeConfig(bikeId: string): BikeConfig { return BIKES_DATABASE.find(bike => bike.id === bikeId) || BIKES_DATABASE[0]; }

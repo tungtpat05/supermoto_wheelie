@@ -118,8 +118,10 @@ class AudioEngine {
     if (!this.isInitialized || !this.ctx || this.isMuted || !this.engineRunning) return;
 
     const now = this.ctx.currentTime;
-    const targetFreq = 45 + rpmRatio * 195;
-    const filterCutoff = 350 + rpmRatio * 2200;
+    const twoStroke = this.soundProfile !== '4stroke_deep';
+    // One pulse per revolution for the single-cylinder two-stroke.
+    const targetFreq = twoStroke ? Math.max(28, rpmRatio * 11900 / 60) : 45 + rpmRatio * 195;
+    const filterCutoff = (twoStroke ? 520 : 350) + rpmRatio * (twoStroke ? 3200 : 2200) * (isAccelerating ? 1 : .6);
 
     if (this.engineOsc) {
       this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.05);
@@ -131,8 +133,9 @@ class AudioEngine {
       this.engineFilter.frequency.setTargetAtTime(filterCutoff, now, 0.05);
     }
     if (this.engineGain) {
-      const gainVal = isAccelerating ? 0.35 : 0.18 + rpmRatio * 0.12;
-      this.engineGain.gain.setTargetAtTime(gainVal, now, 0.08);
+      const cut = twoStroke && rpmRatio > .99 && Math.sin(now * 104) > 0;
+      const gainVal = cut ? .07 : isAccelerating ? .29 : .105 + rpmRatio * .09;
+      this.engineGain.gain.setTargetAtTime(gainVal, now, cut ? .008 : .045);
     }
   }
 
