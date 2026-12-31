@@ -1,5 +1,5 @@
 import { YZRig } from './YZRig';
-import { YZ_ID } from './YZ125';
+import { FANTIC_ID, usesManualGearbox } from './YZ125';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getBikeConfig } from './BikeConfigs';
@@ -97,7 +97,7 @@ export async function loadBikeModel(
   clonedModel.scale.setScalar(transform.scale);
   bodyGroup.add(clonedModel);
 
-  const rig = bikeId === YZ_ID ? new YZRig(clonedModel, bodyGroup) : undefined;
+  const rig = usesManualGearbox(bikeId) ? new YZRig(clonedModel, bodyGroup, bikeId) : undefined;
   const wheelRotationEffect = !rig && config.wheelVisualConfig
     ? new WheelRotationEffect(clonedModel, config.wheelVisualConfig)
     : undefined;
@@ -119,8 +119,8 @@ export async function loadBikeModel(
   bodyGroup.add(sparksEmitter);
 
   // Exhaust Tip & Exhaust smoke emitter
-  // Offset the outlet on the YZ scan.
-  const exhaustTip = rig ? new THREE.Vector3(-.108,.762,-.713) : new THREE.Vector3(0, 0.78, -0.98);
+  const exhaustTip = bikeId === FANTIC_ID ? new THREE.Vector3(-.113,.768,-.666)
+    : rig ? new THREE.Vector3(-.108,.762,-.713) : new THREE.Vector3(0, 0.78, -0.98);
   const exhaustEmitter = new THREE.Group();
   exhaustEmitter.position.copy(exhaustTip);
   bodyGroup.add(exhaustEmitter);

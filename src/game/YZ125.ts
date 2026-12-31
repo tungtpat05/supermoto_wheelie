@@ -18,6 +18,9 @@ export const TICK = 1 / 120;
 export const PAD = { left: -48, right: 48, start: -38, end: 362 };
 export { GATES } from './Routes.ts';
 export const YZ_ID = 'yamaha_yz_125';
+export const FANTIC_ID = 'fantic_xxf_450';
+export const usesManualGearbox = (id: string) => id === YZ_ID || id === FANTIC_ID;
+export const wheelbase = (id: string) => id === FANTIC_ID ? 1.3021 : 1.255;
 export const LIMIT = 11900;
 export const IDLE = 1850;
 // Gameplay tuning for the compact scan. Road speed in m/s at the limiter.

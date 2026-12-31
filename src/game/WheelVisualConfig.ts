@@ -21,11 +21,6 @@ export const WHEEL_VISUAL_CONFIGS: Record<string, WheelVisualConfig> = {
     front: { position: [-0.63, -0.25, 0], radius: 0.21, sideOffset: 0.045 },
     rear: { position: [0.63, -0.25, 0], radius: 0.20, sideOffset: 0.055 },
   },
-  fantic_xxf_450: {
-    enabled: true,
-    front: { position: [-0.63, -0.25, 0], radius: 0.21, sideOffset: 0.045 },
-    rear: { position: [0.63, -0.25, 0], radius: 0.20, sideOffset: 0.055 },
-  },
   yamaha_yz_125: {
     enabled: true,
     front: { position: [-0.63, -0.26, 0], radius: 0.21, sideOffset: 0.045 },

@@ -42,7 +42,7 @@ export const RIDER_CONFIGS: Record<string, RiderBikeConfig> = {
   },
   fantic_xxf_450: {
     seat: [0, 0.845, -0.18],
-    leftHandlebar: [0.275, 1.054, 0.172], rightHandlebar: [-0.275, 1.054, 0.172],
+    leftHandlebar: [0.264, 1.067, 0.151], rightHandlebar: [-0.264, 1.067, 0.151],
     leftFootPeg: [0.175, 0.385, -0.155], rightFootPeg: [-0.175, 0.385, -0.155],
   },
   honda_crf_250: {

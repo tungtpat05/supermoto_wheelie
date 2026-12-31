@@ -1,20 +1,26 @@
 import * as T from 'three';
-import type { YZ125 } from './YZ125';
+import { DriveChain } from './DriveChain';
+import { getRiderConfig } from './Rider/RiderConfig';
+import { FANTIC_ID, YZ_ID, wheelbase, type YZ125 } from './YZ125';
 import type { PhysicsEngine } from './PhysicsEngine';
 import type { StickRider } from './Rider/StickRider';
 
 const V = T.Vector3;
-const REAR = new V(0,.288,-.604);
-const FRONT = new V(0,.292,.651);
-const PIVOT = new V(0,.406,-.164);
-const STEM = new V(0,.86,.369);
+const yzDimensions = {
+  REAR: new V(0,.288,-.604), FRONT: new V(0,.292,.651),
+  PIVOT: new V(0,.406,-.164), STEM: new V(0,.86,.369),
+  RR: .289, RF: .301, armLength: .44,
+};
+const fanticDimensions = {
+  REAR: new V(0,.2949,-.6527), FRONT: new V(0,.3029,.6494),
+  PIVOT: new V(0,.413,-.195), STEM: new V(0,.86,.33),
+  RR: .296, RF: .302, armLength: .4577,
+};
 const RAKE = new V(0,1,-.505).normalize();
-const RR = .289, RF = .301;
-const barEnds = [new V(.27,1.057,.19), new V(-.27,1.057,.19)];
 
 function pivot(root: T.Object3D, parent: T.Group, name: string, point: T.Vector3) {
   const item = root.getObjectByName(name);
-  if (!item) throw new Error('Missing YZ rig part ' + name);
+  if (!item) throw new Error('Missing bike rig part ' + name);
   const joint = new T.Group();
   joint.name = name + 'Pivot';
   joint.position.copy(point);
@@ -31,13 +37,24 @@ export class YZRig {
   private stem: T.Group;
   private slider: T.Group;
   private frontSpeed = 0;
-  private grips = barEnds.map(v => v.clone());
+  private dimensions: typeof yzDimensions;
+  private wheelbase: number;
+  private barEnds: T.Vector3[];
+  private grips: T.Vector3[];
+  private chain?: DriveChain;
   private rearOffset = new V();
   private frontOffset = new V();
   private rotation = new T.Quaternion();
   private pose = new T.Euler(0,0,0,'YXZ');
 
-  constructor(root: T.Group, body: T.Group) {
+  constructor(root: T.Group, body: T.Group, bikeId = YZ_ID) {
+    const fantic = bikeId === FANTIC_ID;
+    this.dimensions = fantic ? fanticDimensions : yzDimensions;
+    const { REAR, FRONT, PIVOT, STEM } = this.dimensions;
+    this.wheelbase = wheelbase(bikeId);
+    const config = getRiderConfig(bikeId);
+    this.barEnds = [new V(...config.leftHandlebar), new V(...config.rightHandlebar)];
+    this.grips = this.barEnds.map(v => v.clone());
     this.stem = pivot(root,body,'Steering',STEM);
     this.slider = pivot(root,this.stem,'Slider',new V());
     this.front = pivot(root,this.slider,'FrontTyre',FRONT.clone().sub(STEM));
@@ -49,39 +66,55 @@ export class YZRig {
       ['Front', this.front, this.slider], ['Rear', this.rear, this.arm],
     ] as const) {
       const rotating = ['Rim', 'Spokes', 'Disc'];
-      const fixed = ['Axle', 'Caliper', 'Bracket'];
-      if (side === 'Rear') {
-        rotating.push('Sprocket');
-        fixed.push('Chain');
-      } else fixed.push('Guard');
+      const fixed = ['Axle', 'Caliper'];
+      if (side === 'Rear') rotating.push('Sprocket');
+      if (fantic) {
+        rotating.push('Track','Hub','Nipples','Channel');
+        fixed.push('Spindle','Bracket');
+        if (side === 'Rear') rotating.push('SprocketHardware');
+        fixed.push(side === 'Rear' ? 'Adjuster' : 'GuardCuff');
+      } else {
+        fixed.push('Bracket', side === 'Rear' ? 'Chain' : 'Guard');
+      }
       for (const part of [...rotating, ...fixed]) {
         const mesh = root.getObjectByName(side + part);
-        if (!mesh) throw new Error('Missing YZ part ' + side + part);
+        if (!mesh) throw new Error('Missing bike part ' + side + part);
         (rotating.includes(part) ? wheel : carrier).attach(mesh);
       }
+    }
+    if (fantic) {
+      for (const part of ['LeftStanchion','RightStanchion']) {
+        this.stem.attach(root.getObjectByName(part)!);
+      }
+      const link = root.getObjectByName('ChainLink');
+      if (!(link instanceof T.Mesh)) throw new Error('Missing Fantic chain link');
+      this.chain = new DriveChain(this.arm, this.rear.position, link);
     }
   }
 
   dispose() {
-    // All geometry is shared with BikeLoader's cached GLB.
     this.reset();
+    this.chain?.dispose();
   }
 
   reset() {
     this.frontSpeed = this.front.rotation.x = this.rear.rotation.x = 0;
+    this.chain?.update(0);
   }
 
   update(dt: number, physics: PhysicsEngine, yz: YZ125, bike: T.Group, body: T.Group, rider: StickRider) {
+    const { RR, RF, PIVOT, STEM, armLength } = this.dimensions;
     const { speed, pitch, roll, positionX: x, positionZ: z, park } = physics;
     const yaw = yz.heading, sin = Math.sin(yaw), cos = Math.cos(yaw);
     const rearHeight = park ? 0 : physics.heightAt(x,z);
-    const frontHeight = park ? 0 : physics.heightAt(x+sin*1.255,z+cos*1.255);
+    const frontHeight = park ? 0 : physics.heightAt(x+sin*this.wheelbase,z+cos*this.wheelbase);
     this.frontSpeed = pitch > 0 ? Math.max(0,this.frontSpeed - .92*dt) : speed;
     this.front.rotation.x = (this.front.rotation.x + dt*this.frontSpeed/RF) % (Math.PI*2);
     this.rear.rotation.x = (this.rear.rotation.x + dt*(speed+yz.rearSlip*7)/RR) % (Math.PI*2);
+    this.chain?.update(this.rear.rotation.x);
     this.stem.quaternion.setFromAxisAngle(RAKE, physics.steering * (.27 / (1 + speed*.19)));
     this.slider.position.copy(RAKE).multiplyScalar(yz.fork);
-    this.arm.rotation.x = yz.shock / .44;
+    this.arm.rotation.x = yz.shock / armLength;
     this.rearOffset.copy(this.rear.position).applyQuaternion(this.arm.quaternion).add(PIVOT);
     this.frontOffset.copy(this.front.position).add(this.slider.position)
       .applyQuaternion(this.stem.quaternion).add(STEM);
@@ -93,7 +126,7 @@ export class YZRig {
     body.quaternion.copy(this.rotation);
     bike.position.set(x, rearHeight + RR*Math.cos(roll), z)
       .sub(this.rearOffset.applyQuaternion(this.rotation));
-    this.grips.forEach((v,i) => v.copy(barEnds[i]).sub(STEM).applyQuaternion(this.stem.quaternion).add(STEM));
+    this.grips.forEach((v,i) => v.copy(this.barEnds[i]).sub(STEM).applyQuaternion(this.stem.quaternion).add(STEM));
     rider.ride(yz,pitch,roll,this.grips,speed,dt);
   }
 }

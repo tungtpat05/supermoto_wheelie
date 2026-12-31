@@ -1,6 +1,6 @@
 import { DRILLS, GATES, pathX, type Mode, type RideMap } from './Routes.ts';
 import type { PhysicsEngine, PhysicsState } from './PhysicsEngine.ts';
-import { TICK } from './YZ125.ts';
+import { TICK, wheelbase } from './YZ125.ts';
 
 export function readSaved(key:string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -29,6 +29,7 @@ function readReplay(key:string): Replay | null {
 }
 
 export class RideSession {
+  readonly wheelbase: number;
   readonly mode: Mode;
   readonly map: RideMap;
   private key: string;
@@ -44,6 +45,7 @@ export class RideSession {
   private score = 0;
 
   constructor(map: RideMap, mode: Mode, bike: string) {
+    this.wheelbase = wheelbase(bike);
     this.map = map;
     this.mode = mode;
     this.key = 'ride.v1.'+bike+'.'+map+'.'+mode;
@@ -127,8 +129,8 @@ export class RideSession {
         }
         break;
       case 'landing': {
-        const contactZ = z + (b.yz ? 1.255*Math.cos(b.yz.heading) : .85);
-        const contactX = f.positionX + (b.yz ? 1.255*Math.sin(b.yz.heading) : 0);
+        const contactZ = z + (b.yz ? this.wheelbase*Math.cos(b.yz.heading) : .85);
+        const contactX = f.positionX + (b.yz ? this.wheelbase*Math.sin(b.yz.heading) : 0);
         const error = Math.abs(contactZ-DRILLS.target);
         if (landed && Math.abs(contactX-pathX(this.map,contactZ))<=3 && error<=DRILLS.radius) {
           this.complete(error,'Landed · '+error.toFixed(2)+' m from centre',true);
@@ -173,7 +175,7 @@ export class RideSession {
         'Wheelie through the 12 m lane · Slowest wins')+best;
       case 'stunt': return ['1/4   Lift the front wheel','2/4   Reach the green zone',
         yz?'3/4   Stand up · X':'3/4   Raise pitch to 60°','4/4   Land to bank ×3'][this.stage]+best;
-      case 'landing': return 'Land in the green zone · '+Math.max(0,DRILLS.target-z-(yz ? 1.255*Math.cos(yz.heading):.85)).toFixed(1)+' m to centre'+best;
+      case 'landing': return 'Land in the green zone · '+Math.max(0,DRILLS.target-z-(yz ? this.wheelbase*Math.cos(yz.heading):.85)).toFixed(1)+' m to centre'+best;
       case 'slalom': {
         const next = GATES[b.course.nextGate];
         return (next ? 'Gate '+(b.course.nextGate+1)+'/6 · '+Math.ceil(next.z-z)+' m' : 'Finish')+

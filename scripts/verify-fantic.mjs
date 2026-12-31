@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'vite';
+import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { PhysicsEngine } from '../src/game/PhysicsEngine.ts';
+import { FANTIC_ID, usesManualGearbox, TICK } from '../src/game/YZ125.ts';
+
+// Exercise BikeLoader, the actual GLBs, contact points and cached scene clones.
+// Only replace HTTP and the browser's GPU texture decoder.
+globalThis.self = globalThis;
+globalThis.createImageBitmap = async () => ({width:4,height:4,close(){}});
+const vite = await createServer({server:{middlewareMode:true},appType:'custom',optimizeDeps:{noDiscovery:true}});
+const load = GLTFLoader.prototype.load;
+try {
+  const { loadBikeModel } = await vite.ssrLoadModule('/src/game/BikeLoader.ts');
+  const { getBikeConfig } = await vite.ssrLoadModule('/src/game/BikeConfigs.ts');
+  const config = getBikeConfig(FANTIC_ID);
+  assert.match(config.modelUrl,/rigged\/fantic_xxf_450\.glb/);
+  assert.equal(config.engineCategory,'4-Stroke');
+  globalThis.window = globalThis;
+  GLTFLoader.prototype.load = function (url, done, _progress, reject) {
+    readFile(url.split('?')[0].replace(/^\//,'')).then(bytes =>
+      this.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')
+    ).then(done,reject);
+  };
+  const parts = await loadBikeModel(FANTIC_ID);
+  const {rig,bikeGroup:bike,bodyGroup:body,rider} = parts;
+  const find = name => body.getObjectByName(name);
+  assert.ok(find('FoxRider')?.isSkinnedMesh);
+  assert.ok(rig && !parts.wheelRotationEffect);
+  const p = new PhysicsEngine();
+  p.setupRide(usesManualGearbox(FANTIC_ID),true);
+  const update = dt => {
+    rig.update(dt,p,p.yz,bike,body,rider);
+    bike.updateMatrixWorld(true);
+  };
+  update(0);
+  const chain = find('RearChain');
+  const chainStart = chain.instanceMatrix.array.slice();
+  for (const [side,wheel] of [['Front',rig.front],['Rear',rig.rear]]) {
+    for (const name of ['Tyre','Rim','Spokes','Disc','Hub','Track','Nipples','Channel']) {
+      assert.equal(find(side+name).parent,wheel);
+    }
+    for (const name of ['Axle','Caliper','Spindle','Bracket',side==='Rear'?'Adjuster':'GuardCuff']) {
+      assert.equal(find(side+name).parent,wheel.parent);
+    }
+    const tyre = find(side+'Tyre');
+    assert.ok(tyre.geometry.index.count/3>80000 && tyre.material.map && tyre.material.normalMap);
+  }
+  assert.equal(find('RearSprocket').parent,rig.rear);
+  assert.equal(find('RearSprocketHardware').parent,rig.rear);
+  assert.equal(chain.parent,rig.rear.parent);
+  p.speed = 8;
+  p.steering = .8;
+  p.yz.fork = .064;
+  p.yz.shock = .056;
+  const before = find('LeftHand').getWorldPosition(new T.Vector3());
+  update(0);
+  assert.ok(before.distanceTo(find('LeftHand').getWorldPosition(new T.Vector3()))>.02);
+  const fixed = ['FrontCaliper','RearCaliper','FrontAxle','RearAxle','Steering','Swingarm'];
+  const moving = ['FrontTyre','RearTyre','FrontDisc','RearDisc','FrontTrack','RearTrack','RearSprocket'];
+  const start = new Map([...fixed,...moving].map(name=>[name,find(name).matrixWorld.clone()]));
+  update(.05);
+  for (const [name,matrix] of start) assert.equal(matrix.equals(find(name).matrixWorld),fixed.includes(name),name);
+  assert.notDeepEqual(chain.instanceMatrix.array,chainStart);
+  const other = await loadBikeModel(FANTIC_ID);
+  assert.equal(other.rig.rear.rotation.x,0);
+  assert.notEqual(other.bodyGroup.getObjectByName('RearChain'),chain);
+  other.rig.dispose();
+  other.rider.dispose();
+
+  p.steering = p.yz.fork = p.yz.shock = 0;
+  let worst = 0;
+  const point = new T.Vector3();
+  for (const angle of [0,.4,1.1]) {
+    p.pitch = angle;
+    p.yz.fork = angle ? -.025 : .04;
+    p.yz.shock = angle ? .056 : -.02;
+    for (let sample=0;sample<16;sample++) {
+      update(.0145);
+      for (const name of angle ? ['RearTyre'] : ['FrontTyre','RearTyre']) {
+        const mesh = find(name), pos = mesh.geometry.attributes.position;
+        let min = Infinity;
+        for (let i=0;i<pos.count;i++) min = Math.min(min,point.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld).y);
+        worst = Math.max(worst,Math.abs(min));
+      }
+    }
+  }
+  assert.ok(worst<.012,'Tyre contact error '+worst);
+  p.reset();
+  rig.reset();
+  assert.deepEqual(chain.instanceMatrix.array,chainStart);
+  let peak = 0;
+  for (let i=0;i<480;i++) {
+    p.update(TICK,{throttle:i<108,leanBack:i<108,clutch:i<60,rearBrake:false,steerLeft:false,steerRight:false});
+    update(TICK);
+    peak = Math.max(peak,p.pitch);
+  }
+  assert.ok(peak>.8 && p.pitch===0 && p.yz.lastScore>0);
+  rig.dispose();
+  rider.dispose();
+  console.log('PASS Fantic wheels, brakes, steering, drive, clone, wheelie and landing. Max contact error (mm)',worst*1000);
+} finally {
+  GLTFLoader.prototype.load = load;
+  delete globalThis.window;
+  await vite.close();
+}

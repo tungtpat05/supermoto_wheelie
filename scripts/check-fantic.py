@@ -1,0 +1,71 @@
+"""Run in Blender on the assembly saved by scripts/rig-fantic.py."""
+
+import bpy, math
+from math import sin, cos, tau
+
+s = bpy.context.scene
+
+
+def hit(name, theta, r):
+    item = s.objects[name]
+    loc = (cos(theta) * r * 0.001, -0.2, sin(theta) * r * 0.001)
+    return item.ray_cast(loc, (0, 1, 0))[0]
+
+
+def holes(name, r):
+    samples = 1440
+    values = [hit(name, i * tau / samples, r) for i in range(samples)]
+    return sum(1 for i in range(len(values)) if values[i] and not values[i - 1])
+
+
+for name, r, expected in [
+    ("RearSprocket", 75, 12),
+    ("RearSprocket", 100, 48),
+    ("FrontTrack", 109.50, 36),
+    ("FrontTrack", 107.15, 72),
+    ("RearTrack", 109.5 * 8 / 9, 36),
+    ("RearTrack", 64, 6),
+    ("FrontTrack", 70, 6),
+    ("FrontTrack", 113, 36),
+    ("FrontTrack", 105, 36),
+    ("FrontTrack", 101.3, 36),
+    ("FrontSpokes", 171, 36),
+    ("RearSpokes", 154, 36),
+]:
+    n = holes(name, r)
+    print(name, r, n, "target", expected)
+    assert n == expected
+for side in ["Front", "Rear"]:
+    wheel = s.objects[side + "Wheel"]
+    assert s.objects[side + "Caliper"].parent == wheel.parent
+    assert s.objects[side + "Disc"].parent == wheel
+    assert s.objects[side + "Spokes"].parent == wheel
+
+
+from mathutils.bvhtree import BVHTree
+from mathutils import Matrix
+
+
+def tree(name, transform=Matrix.Identity(4)):
+    ob = s.objects[name]
+    m = transform @ ob.matrix_world
+    return BVHTree.FromPolygons(
+        [m @ v.co for v in ob.data.vertices], [p.vertices[:] for p in ob.data.polygons]
+    )
+
+
+for side, extra in [("Rear", ["RearAdjuster", "Swingarm"]), ("Front", ["FrontGuardCuff", "Slider"])]:
+    axle = s.objects[side + "Wheel"].matrix_world
+    fixed = [side + x for x in ["Caliper", "Bracket", "Axle"]] + extra
+    trees = {key: tree(key) for key in fixed}
+    for suffix in ["Track", "Disc"] + (["Sprocket", "SprocketHardware"] if side == "Rear" else []):
+        moving = side + suffix
+        overlaps = {}
+        for angle in range(0, 60, 2):
+            x = axle @ Matrix.Rotation(math.radians(angle), 4, "Y") @ axle.inverted()
+            obj = tree(moving, x)
+            for key, b in trees.items():
+                if obj.overlap(b):
+                    overlaps[key] = overlaps.get(key, 0) + 1
+        assert not overlaps, (moving, overlaps)
+print("PASS Wave discs, sprocket, spokes and rotating clearances")

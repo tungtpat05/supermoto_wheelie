@@ -5,7 +5,7 @@ import { loadBikeModel } from './BikeLoader';
 import { PhysicsEngine } from './PhysicsEngine';
 import type { SupermotoParts } from './SupermotoMesh';
 import { interpolate, poseOf, type Pose, type RideSession } from './RideSession';
-import { YZ_ID } from './YZ125';
+import { usesManualGearbox } from './YZ125';
 import type { RideMap } from './Routes';
 
 class Replica {
@@ -19,7 +19,7 @@ class Replica {
   updated = performance.now();
 
   constructor(scene:T.Scene,map:RideMap,bike:string,ghost:boolean) {
-    this.physics.setupRide(bike===YZ_ID,map);
+    this.physics.setupRide(usesManualGearbox(bike),map);
     loadBikeModel(bike).then(async parts=>{
       this.bike = parts;
       if (this.disposed) { this.dispose(); return; }

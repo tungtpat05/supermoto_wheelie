@@ -1,4 +1,4 @@
-import { TICK, YZ_ID, type Controls } from '../game/YZ125';
+import { TICK, FANTIC_ID, usesManualGearbox, type Controls } from '../game/YZ125';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createSupermotoBike, type SupermotoParts } from '../game/SupermotoMesh';
@@ -43,6 +43,7 @@ export const GameCanvas: React.FC = () => {
   const cameraDistanceRef = useRef<number>(4.8);
 
   const [selectedBikeId, setSelectedBikeId] = useState<string>(() => {
+    if (new URLSearchParams(location.search).get('bike') === FANTIC_ID) return FANTIC_ID;
     return getBikeConfig(readSaved(SELECTED_BIKE_KEY) || readSaved('supermoto_wheelie_selected_bike') || DEFAULT_BIKE_ID).id;
   });
   const selectedBikeIdRef = useRef<string>(selectedBikeId);
@@ -67,7 +68,7 @@ export const GameCanvas: React.FC = () => {
 
   // Keyboard Inputs State
   const inputsRef = useRef<Controls>(idle());
-  const [session,setSession] = useState(()=>new RideSession(selectedBikeId===YZ_ID?'park':'field','free',selectedBikeId));
+  const [session,setSession] = useState(()=>new RideSession(usesManualGearbox(selectedBikeId)?'park':'field','free',selectedBikeId));
   const active = useRef(session);
   const peers = useRef<RidePeers | null>(null);
   const [objective,setObjective] = useState('');
@@ -148,7 +149,7 @@ export const GameCanvas: React.FC = () => {
     setSession(newSession);
     peers.current?.dispose();
     peers.current = sceneRef.current && mode==='ghost' ? new RidePeers(sceneRef.current,newSession,bike) : null;
-    physicsRef.current.setupRide(bike===YZ_ID,map,mode==='slalom');
+    physicsRef.current.setupRide(usesManualGearbox(bike),map,mode==='slalom');
     environmentRef.current?.setRoute(map,mode);
     povRef.current = false;
     setPov(false);
@@ -378,7 +379,7 @@ export const GameCanvas: React.FC = () => {
     const initialBikeId = selectedBikeIdRef.current;
     const initialConfig = getBikeConfig(initialBikeId);
     physicsRef.current.applyBikeTuning(initialConfig.physics);
-    physicsRef.current.setupRide(initialBikeId === YZ_ID, active.current.map, active.current.mode==='slalom');
+    physicsRef.current.setupRide(usesManualGearbox(initialBikeId), active.current.map, active.current.mode==='slalom');
     environment.setRoute(active.current.map, active.current.mode);
     physicsRef.current.setEngineRunning(false);
     audioEngine.setSoundProfile(initialConfig.soundType);
@@ -501,8 +502,8 @@ export const GameCanvas: React.FC = () => {
 
       const rearZ = state.positionZ - (yz ? 0 : .85);
       const rearHeight = heightAt(state.positionX, rearZ);
-      const frontHeight = heightAt(state.positionX+(yz ? forwardX*1.255 : 0), state.positionZ+(yz ? forwardZ*1.255 : .85));
-      const terrainPitch = Math.atan2(frontHeight - rearHeight, yz ? 1.255 : 1.7);
+      const frontHeight = heightAt(state.positionX+(yz ? forwardX*active.current.wheelbase : 0), state.positionZ+(yz ? forwardZ*active.current.wheelbase : .85));
+      const terrainPitch = Math.atan2(frontHeight - rearHeight, yz ? active.current.wheelbase : 1.7);
       const groundHeight = rearHeight + 0.85 * Math.sin(terrainPitch);
       // Measure the visible wheel-axle line after terrain tilt is applied.
       // This keeps the HUD aligned with the actual bike orientation on slopes.

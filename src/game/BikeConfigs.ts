@@ -6,7 +6,10 @@ export interface BikePhysicsTuning {
   balanceAngle: number; scrapeAngle: number; crashAngle: number;
 }
 
-const modelFiles = import.meta.glob(['../assets/glbmodel/bike/*.glb', '!../assets/glbmodel/bike/human_sample.glb'], { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const modelFiles = import.meta.glob([
+  '../assets/glbmodel/bike/*.glb', '!../assets/glbmodel/bike/human_sample.glb',
+  '!../assets/glbmodel/bike/fantic_xxf_450.glb', '../assets/glbmodel/rigged/fantic_xxf_450.glb',
+], { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 export interface BikeConfig {
   id: string; name: string; brand: string; engine: string;
@@ -19,7 +22,7 @@ export interface BikeConfig {
 }
 
 const tunedModels: Record<string, Partial<Pick<BikeConfig, 'color' | 'engineCategory' | 'soundType' | 'modelTransform' | 'physics'>>> = {
-  fantic_xxf_450: { color: '#ef4444', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.08], riderOffset: [0, .88, -.15] } },
+  fantic_xxf_450: { color: '#ef4444', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .878, -.904], riderOffset: [0, .88, -.15] } },
   honda_crf_250: { color: '#dc2626', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .648, fenderTip: [0, .96, -1.06], riderOffset: [0, .88, -.15] } },
   yamaha_yz_125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .89, -.95], riderOffset: [0, .88, -.15] } },
 };
@@ -35,6 +38,7 @@ function displayName(id: string): string {
 }
 
 export const BIKES_DATABASE: BikeConfig[] = Object.entries(modelFiles)
+.sort(([a],[b]) => fileId(a).localeCompare(fileId(b)))
 .map(([path, modelUrl], index) => {
   const id = fileId(path); const tuned = tunedModels[id] || {};
   const engineCategory = tuned.engineCategory || (/(2t|2-stroke|two[_-]?stroke)/i.test(id) ? '2-Stroke' : '4-Stroke');
