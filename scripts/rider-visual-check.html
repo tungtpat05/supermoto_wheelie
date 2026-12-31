@@ -27,7 +27,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { SUN_DIRECTION } from '/src/game/GrasslandSky.ts';
 import { BIKES_DATABASE, DEFAULT_BIKE_ID } from '/src/game/BikeConfigs.ts';
 import { PhysicsEngine } from '/src/game/PhysicsEngine.ts';
-import { FANTIC_ID } from '/src/game/YZ125.ts';
+import { FANTIC_ID, KTM_ID } from '/src/game/YZ125.ts';
 import { loadBikeModel } from '/src/game/BikeLoader.ts';
 import { HELMETS_DATABASE, DEFAULT_HELMET_ID } from '/src/game/Rider/HelmetConfig.ts';
 const scene=new THREE.Scene(); scene.background=new THREE.Color('#343b3c');
@@ -53,26 +53,27 @@ helmetSelect.value=DEFAULT_HELMET_ID;
 const lean=document.querySelector('#lean'), stand=document.querySelector('#stand');
 const fall=document.querySelector('#fall'), wheelie=document.querySelector('#wheelie');
 let parts,side=1,view='side',request=0;
-if(requested===FANTIC_ID && params.get('focus')==='rear'){
+const isRigged = id => id === FANTIC_ID || id === KTM_ID;
+if(isRigged(requested) && params.get('focus')==='rear'){
   document.querySelector('#focus').value='rear';
   if(params.get('side')==='brake')side=-1;
 }
-// Match the game lighting when inspecting metal finishes on the Fantic.
+// Match the game lighting when inspecting metal finishes on rigged bikes.
 let reflections;
-function lightBike(fantic){
-  sky.color.setHex(fantic?0xc8dff5:0xffffff);
-  sky.groundColor.setHex(fantic?0x736c55:0x667777);
-  sky.intensity=fantic?1.05:2;
-  sun.color.setHex(fantic?0xffefd9:0xffffff);
-  sun.intensity=fantic?2.65:2.5;
-  if(fantic)sun.position.copy(SUN_DIRECTION);else sun.position.set(3,5,2);
-  renderer.toneMapping=fantic?THREE.ACESFilmicToneMapping:THREE.NoToneMapping;
-  renderer.toneMappingExposure=fantic?.95:1;
+function lightBike(rigged){
+  sky.color.setHex(rigged?0xc8dff5:0xffffff);
+  sky.groundColor.setHex(rigged?0x736c55:0x667777);
+  sky.intensity=rigged?1.05:2;
+  sun.color.setHex(rigged?0xffefd9:0xffffff);
+  sun.intensity=rigged?2.65:2.5;
+  if(rigged)sun.position.copy(SUN_DIRECTION);else sun.position.set(3,5,2);
+  renderer.toneMapping=rigged?THREE.ACESFilmicToneMapping:THREE.NoToneMapping;
+  renderer.toneMappingExposure=rigged?.95:1;
   scene.environment=null;
-  if(fantic){
+  if(rigged){
     reflections??=new HDRLoader().loadAsync('/environment/hdri/lebombo_1k.hdr');
     reflections.then(texture=>{
-      if(bikeSelect.value!==FANTIC_ID)return;
+      if(!isRigged(bikeSelect.value))return;
       texture.mapping=THREE.EquirectangularReflectionMapping;
       scene.environment=texture;
       scene.environmentIntensity=.25;
@@ -88,10 +89,10 @@ async function attachHelmet(){
 }
 async function loadBike(){
   bikeSelect.disabled=true;
-  lightBike(bikeSelect.value===FANTIC_ID);
+  lightBike(isRigged(bikeSelect.value));
   if(parts){scene.remove(parts.bikeGroup);parts.rider.dispose();parts.rig?.dispose();parts.wheelRotationEffect?.dispose();parts=undefined}
   parts=await loadBikeModel(bikeSelect.value);scene.add(parts.bikeGroup);bikeSelect.disabled=false;
-  drive.hidden=bikeSelect.value!==FANTIC_ID;
+  drive.hidden=!isRigged(bikeSelect.value);
   await attachHelmet();
 }
 bikeSelect.onchange=loadBike;helmetSelect.onchange=attachHelmet;

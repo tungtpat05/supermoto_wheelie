@@ -13,10 +13,12 @@ export class DriveChain {
   private straight: number;
 
   private rear: T.Vector3;
+  private chainX: number;
 
-  constructor(arm:T.Group, rear:T.Vector3, template:T.Mesh) {
+  constructor(arm:T.Group, rear:T.Vector3, template:T.Mesh, chainX = .059) {
     // One machined link in the GLB. All instances share the cached geometry.
     template.removeFromParent();
+    this.chainX = chainX;
     this.links = new T.InstancedMesh(template.geometry, template.material, count);
     this.links.receiveShadow = true;
     this.rear = rear;
@@ -57,7 +59,7 @@ export class DriveChain {
         z = rear.z;
       }
       const c = Math.cos(theta), sn = Math.sin(theta);
-      transform.makeRotationX(theta).setPosition(.059,y+radius*c-along*sn,z+radius*sn+along*c);
+      transform.makeRotationX(theta).setPosition(this.chainX,y+radius*c-along*sn,z+radius*sn+along*c);
       if (i%2) transform.elements[0] = 1.22;
       links.setMatrixAt(i,transform);
     }

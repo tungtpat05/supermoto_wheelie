@@ -1,4 +1,4 @@
-import { TICK, FANTIC_ID, usesManualGearbox, type Controls } from '../game/YZ125';
+import { TICK, usesManualGearbox, type Controls } from '../game/YZ125';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createSupermotoBike, type SupermotoParts } from '../game/SupermotoMesh';
@@ -11,7 +11,7 @@ import { BikeCrashPose } from '../game/BikeCrashPose';
 import { audioEngine } from '../audio/AudioEngine';
 import { HUD } from './HUD';
 import { QUALITY_PRESETS, isGraphicsQuality, type GraphicsQuality } from '../game/GraphicsQuality';
-import { DEFAULT_BIKE_ID, getBikeConfig } from '../game/BikeConfigs';
+import { BIKES_DATABASE, DEFAULT_BIKE_ID, getBikeConfig } from '../game/BikeConfigs';
 import { loadBikeModel } from '../game/BikeLoader';
 import { WheelieHistoryTracker, type WheelieHistoryRecord } from '../game/WheelieHistory';
 import { DEFAULT_HELMET_ID } from '../game/Rider/HelmetConfig';
@@ -43,7 +43,8 @@ export const GameCanvas: React.FC = () => {
   const cameraDistanceRef = useRef<number>(4.8);
 
   const [selectedBikeId, setSelectedBikeId] = useState<string>(() => {
-    if (new URLSearchParams(location.search).get('bike') === FANTIC_ID) return FANTIC_ID;
+    const requested = new URLSearchParams(location.search).get('bike');
+    if (requested && BIKES_DATABASE.some(b => b.id === requested)) return requested;
     return getBikeConfig(readSaved(SELECTED_BIKE_KEY) || readSaved('supermoto_wheelie_selected_bike') || DEFAULT_BIKE_ID).id;
   });
   const selectedBikeIdRef = useRef<string>(selectedBikeId);

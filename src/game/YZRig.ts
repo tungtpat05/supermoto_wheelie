@@ -1,22 +1,30 @@
 import * as T from 'three';
 import { DriveChain } from './DriveChain';
 import { getRiderConfig } from './Rider/RiderConfig';
-import { FANTIC_ID, YZ_ID, wheelbase, type YZ125 } from './YZ125';
+import { FANTIC_ID, KTM_ID, YZ_ID, wheelbase, type YZ125 } from './YZ125';
 import type { PhysicsEngine } from './PhysicsEngine';
 import type { StickRider } from './Rider/StickRider';
 
 const V = T.Vector3;
-const yzDimensions = {
-  REAR: new V(0,.288,-.604), FRONT: new V(0,.292,.651),
-  PIVOT: new V(0,.406,-.164), STEM: new V(0,.86,.369),
-  RR: .289, RF: .301, armLength: .44,
+const defaultRake = new V(0,1,-.505).normalize();
+const rigDimensions = {
+  [YZ_ID]: {
+    REAR: new V(0,.288,-.604), FRONT: new V(0,.292,.651),
+    PIVOT: new V(0,.406,-.164), STEM: new V(0,.86,.369),
+    RR: .289, RF: .301, armLength: .44, RAKE: defaultRake, v2: false, stanchionsOnSlider: false,
+  },
+  [FANTIC_ID]: {
+    REAR: new V(0,.2949,-.6527), FRONT: new V(0,.3029,.6494),
+    PIVOT: new V(0,.413,-.195), STEM: new V(0,.86,.33),
+    RR: .296, RF: .302, armLength: .4577, RAKE: defaultRake, v2: true, stanchionsOnSlider: false,
+  },
+  [KTM_ID]: {
+    REAR: new V(0,.2801,-.6505), FRONT: new V(0,.2765,.6542),
+    PIVOT: new V(0,.405,-.205), STEM: new V(0,.86,.29),
+    RR: .2845, RF: .2915, armLength: .4627, RAKE: new V(0,1,-.517).normalize(), v2: true, stanchionsOnSlider: true,
+  },
 };
-const fanticDimensions = {
-  REAR: new V(0,.2949,-.6527), FRONT: new V(0,.3029,.6494),
-  PIVOT: new V(0,.413,-.195), STEM: new V(0,.86,.33),
-  RR: .296, RF: .302, armLength: .4577,
-};
-const RAKE = new V(0,1,-.505).normalize();
+type RigDimensions = (typeof rigDimensions)[typeof YZ_ID];
 
 function pivot(root: T.Object3D, parent: T.Group, name: string, point: T.Vector3) {
   const item = root.getObjectByName(name);
@@ -37,7 +45,7 @@ export class YZRig {
   private stem: T.Group;
   private slider: T.Group;
   private frontSpeed = 0;
-  private dimensions: typeof yzDimensions;
+  private dimensions: RigDimensions;
   private wheelbase: number;
   private barEnds: T.Vector3[];
   private grips: T.Vector3[];
@@ -48,9 +56,8 @@ export class YZRig {
   private pose = new T.Euler(0,0,0,'YXZ');
 
   constructor(root: T.Group, body: T.Group, bikeId = YZ_ID) {
-    const fantic = bikeId === FANTIC_ID;
-    this.dimensions = fantic ? fanticDimensions : yzDimensions;
-    const { REAR, FRONT, PIVOT, STEM } = this.dimensions;
+    this.dimensions = rigDimensions[bikeId as keyof typeof rigDimensions] ?? rigDimensions[YZ_ID];
+    const { REAR, FRONT, PIVOT, STEM, v2 } = this.dimensions;
     this.wheelbase = wheelbase(bikeId);
     const config = getRiderConfig(bikeId);
     this.barEnds = [new V(...config.leftHandlebar), new V(...config.rightHandlebar)];
@@ -68,7 +75,7 @@ export class YZRig {
       const rotating = ['Rim', 'Spokes', 'Disc'];
       const fixed = ['Axle', 'Caliper'];
       if (side === 'Rear') rotating.push('Sprocket');
-      if (fantic) {
+      if (v2) {
         rotating.push('Track','Hub','Nipples','Channel');
         fixed.push('Spindle','Bracket');
         if (side === 'Rear') rotating.push('SprocketHardware');
@@ -82,12 +89,13 @@ export class YZRig {
         (rotating.includes(part) ? wheel : carrier).attach(mesh);
       }
     }
-    if (fantic) {
+    if (v2) {
+      const stanchionParent = this.dimensions.stanchionsOnSlider ? this.slider : this.stem;
       for (const part of ['LeftStanchion','RightStanchion']) {
-        this.stem.attach(root.getObjectByName(part)!);
+        stanchionParent.attach(root.getObjectByName(part)!);
       }
       const link = root.getObjectByName('ChainLink');
-      if (!(link instanceof T.Mesh)) throw new Error('Missing Fantic chain link');
+      if (!(link instanceof T.Mesh)) throw new Error('Missing V2 chain link');
       this.chain = new DriveChain(this.arm, this.rear.position, link);
     }
   }
@@ -103,7 +111,7 @@ export class YZRig {
   }
 
   update(dt: number, physics: PhysicsEngine, yz: YZ125, bike: T.Group, body: T.Group, rider: StickRider) {
-    const { RR, RF, PIVOT, STEM, armLength } = this.dimensions;
+    const { RR, RF, PIVOT, STEM, armLength, RAKE } = this.dimensions;
     const { speed, pitch, roll, positionX: x, positionZ: z, park } = physics;
     const yaw = yz.heading, sin = Math.sin(yaw), cos = Math.cos(yaw);
     const rearHeight = park ? 0 : physics.heightAt(x,z);

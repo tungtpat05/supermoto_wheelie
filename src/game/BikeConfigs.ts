@@ -9,6 +9,7 @@ export interface BikePhysicsTuning {
 const modelFiles = import.meta.glob([
   '../assets/glbmodel/bike/*.glb', '!../assets/glbmodel/bike/human_sample.glb',
   '!../assets/glbmodel/bike/fantic_xxf_450.glb', '../assets/glbmodel/rigged/fantic_xxf_450.glb',
+  '!../assets/glbmodel/bike/ktm_exc_450.glb', '../assets/glbmodel/rigged/ktm_exc_450.glb',
 ], { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 export interface BikeConfig {
@@ -24,6 +25,7 @@ export interface BikeConfig {
 const tunedModels: Record<string, Partial<Pick<BikeConfig, 'color' | 'engineCategory' | 'soundType' | 'modelTransform' | 'physics'>>> = {
   fantic_xxf_450: { color: '#ef4444', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .878, -.904], riderOffset: [0, .88, -.15] } },
   honda_crf_250: { color: '#dc2626', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .648, fenderTip: [0, .96, -1.06], riderOffset: [0, .88, -.15] } },
+  ktm_exc_450: { color: '#f97316', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .869, -.948], riderOffset: [0, .88, -.15] } },
   yamaha_yz_125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .89, -.95], riderOffset: [0, .88, -.15] } },
 };
 const defaultPhysics: BikePhysicsTuning = { maxSpeed: 25.5, accelerationPower: 8.5, brakePower: 22, throttlePitchTorque: 4, leanPitchTorque: 3, brakePitchTorque: 7.5, balanceAngle: .98, scrapeAngle: 1.36, crashAngle: Math.PI / 2 };
