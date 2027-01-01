@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { CockpitTFT } from './CockpitTFT';
 import { DriveChain } from './DriveChain';
 import { getRiderConfig } from './Rider/RiderConfig';
 import { FANTIC_ID, KTM_F_ID, KTM_ID, NONAME1_ID, NONAME2_ID, PINK_ID, wheelbase, type ManualBike } from './ManualBike';
@@ -73,6 +74,7 @@ function addPinkLod(root: T.Object3D, name: 'Frame' | 'Steering') {
 export class BikeRig {
   readonly front: T.Group;
   readonly rear: T.Group;
+  readonly tft?: CockpitTFT;
   private arm: T.Group;
   private stem: T.Group;
   private slider: T.Group;
@@ -103,6 +105,15 @@ export class BikeRig {
       const seals = root.getObjectByName('ForkSeals');
       if (!seals) throw new Error('Missing fork seals for ' + bikeId);
       this.stem.attach(seals);
+    }
+    if (bikeId === KTM_F_ID) {
+      const cockpit = root.getObjectByName('Cockpit');
+      if (cockpit) this.stem.attach(cockpit);
+      const tftScreen = root.getObjectByName('TftScreen');
+      if (tftScreen instanceof T.Mesh) {
+        this.stem.attach(tftScreen);
+        this.tft = new CockpitTFT(tftScreen);
+      }
     }
     this.slider = pivot(root, this.stem, 'Slider', new V());
     this.front = pivot(root, this.slider, 'FrontTyre', FRONT.clone().sub(STEM));
@@ -143,11 +154,13 @@ export class BikeRig {
 
   dispose() {
     this.reset();
+    this.tft?.dispose();
     this.chain?.dispose();
   }
 
   reset() {
     this.frontSpeed = this.front.rotation.x = this.rear.rotation.x = 0;
+    this.tft?.reset();
     this.chain?.update(0);
   }
 

@@ -6,6 +6,7 @@ import { QUALITY_PRESETS, type GraphicsQuality } from '../game/GraphicsQuality';
 import type { PhysicsState } from '../game/PhysicsEngine';
 import type { WheelieHistoryRecord } from '../game/WheelieHistory';
 import { HELMETS_DATABASE } from '../game/Rider/HelmetConfig';
+import { KTM_F_ID } from '../game/ManualBike';
 import { CrashCountdown } from './CrashCountdown';
 
 interface HUDProps {
@@ -51,7 +52,9 @@ export const HUD: React.FC<HUDProps> = ({
   selectedHelmetId, onHelmetChange, helmetLoading, helmetError,
 }) => {
   const [isMuted, setIsMuted] = useState(() => audioEngine.getMuted());
+  const [helpExpanded, setHelpExpanded] = useState(false);
   const yz = physicsState.yz;
+  const ktmPov = pov && selectedBikeId === KTM_F_ID;
   const pitch = Math.min(90, Math.max(0, measuredPitchDeg));
   const status = physicsState.isCrashed ? physicsState.crashReason
     : physicsState.isScrapingFender ? 'Scraping fender · reduce pitch'
@@ -66,10 +69,10 @@ export const HUD: React.FC<HUDProps> = ({
             <span className="hud-caption">DISTANCE</span>
             <span className="distance-number" data-testid="wheelie-distance">{physicsState.wheelieDistance.toFixed(1)} <small>m</small></span>
           </div>
-          <div className="hud-panel ride-speed" aria-label="Speed">
+          {!ktmPov && <div className="hud-panel ride-speed" aria-label="Speed">
             <span className="hud-caption">KM/H</span><strong>{physicsState.speedKmh}</strong>
-          </div>
-          {yz && <div className="hud-panel ride-gear">
+          </div>}
+          {yz && !ktmPov && <div className="hud-panel ride-gear">
             <span className="hud-caption">GEAR {yz.gear}</span>
             <b>{yz.rpm} <small>RPM</small></b>
             <span>{yz.clutch>.5 ? 'Clutch in' : Math.round(yz.gas*100)+'% gas'}</span>
@@ -173,8 +176,29 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
           <div className="pitch-foot"><span className={physicsState.isScrapingFender ? 'pitch-warning' : ''}>{status}</span><span>{yz ? yz.hold.toFixed(1)+' s · '+(yz.score || yz.lastScore)+' pts' : '90°'}</span></div>
         </section>
+        {ktmPov && !helpExpanded ? (
+          <button
+            type="button"
+            className="hud-panel ride-help-compact"
+            aria-label="Show controls guide"
+            title="Show controls guide"
+            onClick={e => { setHelpExpanded(true); e.currentTarget.blur(); }}
+          >
+            <span className="help-mark">?</span> Keys
+          </button>
+        ) : (
         <div className="hud-panel ride-help" aria-label="Controls guide">
-          <span className="help-mark" title="Controls guide">?</span>
+          {ktmPov ? (
+            <button
+              type="button"
+              className="help-mark"
+              aria-label="Hide controls guide"
+              title="Hide controls guide"
+              onClick={e => { setHelpExpanded(false); e.currentTarget.blur(); }}
+            >?</button>
+          ) : (
+            <span className="help-mark" title="Controls guide">?</span>
+          )}
           <span><kbd>{yz?'W':'W / ↑'}</kbd> — Throttle</span>
           <span><kbd>{yz?'S / F':'S / ↓'}</kbd> — {yz?'Rear / Front':'Brake'}</span>
           <span><kbd>A / D</kbd> — Steer</span>
@@ -189,6 +213,7 @@ export const HUD: React.FC<HUDProps> = ({
           <span><kbd>Scroll</kbd> — Zoom</span>
           <button type="button" onClick={e=>{onRestart(); e.currentTarget.blur();}} title="Restart (R)"><kbd>R</kbd> — Restart</button>
         </div>
+        )}
       </div>
       <nav className="ride-links" aria-label="Project links">
         <a className="hud-panel ride-link" href="https://github.com/tungtpat05/supermoto_wheelie" target="_blank" rel="noopener noreferrer">Source</a>

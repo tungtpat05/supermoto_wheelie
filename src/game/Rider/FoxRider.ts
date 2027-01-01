@@ -43,6 +43,88 @@ interface LoadedRiderTemplate {
 
 const loader = new GLTFLoader();
 let cachedTemplate: Promise<LoadedRiderTemplate> | null = null;
+const fpvGeometryCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+
+const FPV_HIDDEN_BONES = new Set([
+  'Hips',
+  'Lumbar',
+  'Spine',
+  'Chest',
+  'Clavicle_L',
+  'Clavicle_R',
+  'Neck',
+  'HelmetPivot',
+]);
+const FPV_HIDDEN_WEIGHT_THRESHOLD = 0.2;
+
+/** Builds (and caches) a lightweight alternate geometry sharing all vertex
+ * attributes with the template while dropping triangles weighted onto the
+ * torso/neck/clavicle/pelvis bones so arms, gloved hands and lower body stay intact. */
+function getFirstPersonGeometry(mesh: THREE.SkinnedMesh): THREE.BufferGeometry | null {
+  const source = mesh.geometry;
+  const cached = fpvGeometryCache.get(source);
+  if (cached) return cached;
+
+  const index = source.getIndex();
+  const skinIndex = source.getAttribute('skinIndex');
+  const skinWeight = source.getAttribute('skinWeight');
+  if (!index || !skinIndex || !skinWeight || !mesh.skeleton?.bones.length || source.groups.length > 0) {
+    return null;
+  }
+
+  const bones = mesh.skeleton.bones;
+  const hiddenBone = new Uint8Array(bones.length);
+  let hasHiddenBone = false;
+  for (let i = 0; i < bones.length; i++) {
+    if (FPV_HIDDEN_BONES.has(bones[i].name)) {
+      hiddenBone[i] = 1;
+      hasHiddenBone = true;
+    }
+  }
+  if (!hasHiddenBone) return null;
+
+  const vertCount = skinIndex.count;
+  const hiddenVert = new Uint8Array(vertCount);
+  const weightScale = skinWeight.normalized
+    ? skinWeight.array instanceof Uint8Array ? 1 / 255
+      : skinWeight.array instanceof Uint16Array ? 1 / 65535
+        : 1
+    : 1;
+  for (let v = 0; v < vertCount; v++) {
+    let hideWeight = 0;
+    for (let k = 0; k < 4; k++) {
+      const boneIdx = Math.round(skinIndex.getComponent(v, k));
+      if (boneIdx >= 0 && boneIdx < hiddenBone.length && hiddenBone[boneIdx]) {
+        hideWeight += skinWeight.getComponent(v, k) * weightScale;
+      }
+    }
+    if (hideWeight >= FPV_HIDDEN_WEIGHT_THRESHOLD) hiddenVert[v] = 1;
+  }
+
+  const kept: number[] = [];
+  const triCount = Math.floor(index.count / 3);
+  for (let t = 0; t < triCount; t++) {
+    const i0 = index.getX(t * 3);
+    const i1 = index.getX(t * 3 + 1);
+    const i2 = index.getX(t * 3 + 2);
+    if (!hiddenVert[i0] && !hiddenVert[i1] && !hiddenVert[i2]) {
+      kept.push(i0, i1, i2);
+    }
+  }
+  if (kept.length === 0 || kept.length === index.count) return null;
+
+  const fpv = new THREE.BufferGeometry();
+  for (const name of Object.keys(source.attributes)) {
+    fpv.setAttribute(name, source.attributes[name]);
+  }
+  fpv.setIndex(
+    vertCount > 65535
+      ? new THREE.Uint32BufferAttribute(kept, 1)
+      : new THREE.Uint16BufferAttribute(kept, 1),
+  );
+  fpvGeometryCache.set(source, fpv);
+  return fpv;
+}
 
 function loadTemplate(): Promise<LoadedRiderTemplate> {
   if (!cachedTemplate) {
@@ -147,6 +229,12 @@ function anchor(target: THREE.Vector3, end: Joint, contact: Joint, rotation: THR
 export class FoxRider {
   private readonly joints: Record<string, Joint> = {};
   private readonly mount = new THREE.Group();
+  private readonly fpvMeshes: Array<{
+    mesh: THREE.SkinnedMesh;
+    fullGeometry: THREE.BufferGeometry;
+    fpvGeometry: THREE.BufferGeometry;
+  }> = [];
+  private firstPerson = false;
 
   static async create(helmet: THREE.Group) {
     const { scene } = await loadTemplate();
@@ -161,6 +249,11 @@ export class FoxRider {
     root.traverse(node => {
       if (node instanceof THREE.Bone) {
         this.joints[node.name] = new Joint(node, this.joints[node.parent!.name]);
+      } else if (node instanceof THREE.SkinnedMesh) {
+        const fpvGeometry = getFirstPersonGeometry(node);
+        if (fpvGeometry) {
+          this.fpvMeshes.push({ mesh: node, fullGeometry: node.geometry, fpvGeometry });
+        }
       }
     });
     const head = this.joints.HelmetPivot;
@@ -172,6 +265,14 @@ export class FoxRider {
     helmet.position.setScalar(0);
     helmet.quaternion.identity();
     this.mount.add(helmet);
+  }
+
+  setFirstPerson(enabled: boolean) {
+    if (this.firstPerson === enabled) return;
+    this.firstPerson = enabled;
+    for (const entry of this.fpvMeshes) {
+      entry.mesh.geometry = enabled ? entry.fpvGeometry : entry.fullGeometry;
+    }
   }
 
   pose(config: RiderBikeConfig, input: RiderFrameInput, contacts?: RiderContacts) {
@@ -278,6 +379,7 @@ export class FoxRider {
   }
 
   dispose() {
+    this.setFirstPerson(false);
     this.mount.removeFromParent();
     this.root.traverse(node => {
       if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();

@@ -12,6 +12,8 @@ import { audioEngine } from '../audio/AudioEngine';
 import { HUD } from './HUD';
 import { QUALITY_PRESETS, isGraphicsQuality, type GraphicsQuality } from '../game/GraphicsQuality';
 import { BIKES_DATABASE, DEFAULT_BIKE_ID, getBikeConfig } from '../game/BikeConfigs';
+import { computeKtmFPovFov, computeKtmFPovPitch, KTM_F_POV } from '../game/CockpitTFT';
+import { KTM_F_ID } from '../game/ManualBike';
 import { loadBikeModel } from '../game/BikeLoader';
 import { WheelieHistoryTracker, type WheelieHistoryRecord } from '../game/WheelieHistory';
 import { DEFAULT_HELMET_ID } from '../game/Rider/HelmetConfig';
@@ -73,8 +75,11 @@ export const GameCanvas: React.FC = () => {
   const active = useRef(session);
   const peers = useRef<RidePeers | null>(null);
   const [objective,setObjective] = useState('');
-  const [pov,setPov] = useState(false);
-  const povRef = useRef(false);
+  const [pov,setPov] = useState<boolean>(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('pov') === '1' && selectedBikeId === KTM_F_ID;
+  });
+  const povRef = useRef(pov);
   const cameraSnap = useRef(true);
   const held = useRef(new Set<string>());
   const toggleCamera = useCallback(() => {
@@ -446,6 +451,8 @@ export const GameCanvas: React.FC = () => {
     const riderEye = new THREE.Vector3();
     const aim = new THREE.Vector3();
     const crashPose = new BikeCrashPose();
+    let lastBikePitch = 0;
+    let landingImpulse = 0;
 
     // Animation Game Loop
     const animate = (time: number) => {
@@ -500,6 +507,14 @@ export const GameCanvas: React.FC = () => {
 
       const currentBikeParts = bikePartsRef.current;
       currentBikeParts?.wheelRotationEffect?.update(delta, state.speed, state.pitch <= 0, state.isCrashed);
+      if (yz && currentBikeParts?.rig?.tft) {
+        currentBikeParts.rig.tft.update({
+          engineRunning: engineRunningRef.current && !state.isCrashed,
+          speedKmh: state.speedKmh,
+          gear: yz.gear,
+          rpm: yz.rpm,
+        }, time * 0.001);
+      }
 
       const rearZ = state.positionZ - (yz ? 0 : .85);
       const rearHeight = heightAt(state.positionX, rearZ);
@@ -573,42 +588,80 @@ export const GameCanvas: React.FC = () => {
       const targetZ = state.positionZ + (yz ? forwardZ*.46 : 0);
 
       const helmetView = !!(yz && povRef.current && currentBikeParts && !state.isCrashed);
-      if (currentBikeParts) currentBikeParts.rider.helmetAnchor.visible = !helmetView;
-      camera.near = helmetView ? .027 : .1;
-      camera.fov = THREE.MathUtils.damp(camera.fov, (helmetView ? 91 : 55) + state.speed*.27, 8, delta);
-      camera.updateProjectionMatrix();
-      if (helmetView && currentBikeParts) {
-        currentBikeParts.rider.helmetAnchor.getWorldPosition(riderEye);
-        riderEye.x += forwardX*.027;
-        riderEye.z += forwardZ*.027;
+      const ktmFPov = helmetView && selectedBikeIdRef.current === KTM_F_ID;
+      if (currentBikeParts) {
+        currentBikeParts.rider.helmetAnchor.visible = !helmetView;
+        currentBikeParts.rider.setFirstPerson(ktmFPov);
+      }
+      if (state.pitch === 0 && lastBikePitch > 0 && yz) {
+        landingImpulse = Math.min(1.0, Math.max(landingImpulse, (yz.contactSpeed || 0) * 0.45));
+      }
+      lastBikePitch = state.pitch;
+      landingImpulse *= Math.exp(-9.5 * delta);
+      if (landingImpulse < 1e-4) landingImpulse = 0;
+
+      if (ktmFPov && currentBikeParts && yz) {
+        const rpmRatio = engineRunningRef.current ? Math.min(1, Math.max(0, state.rpmRatio)) : 0;
+        const tSec = time * 0.001;
+        const vibAmp = rpmRatio * rpmRatio;
+        const vibFreq = 20 + 36 * rpmRatio;
+        const vibPitch = Math.sin(tSec * vibFreq * Math.PI * 2) * 0.0011 * vibAmp;
+        const vibY = Math.cos(tSec * vibFreq * Math.PI * 2) * 0.0006 * vibAmp;
+        const landingBob = landingImpulse * 0.028;
+
+        camera.near = KTM_F_POV.near;
+        const targetFov = computeKtmFPovFov(camera.aspect, state.speed);
+        camera.fov = cameraSnap.current ? targetFov : THREE.MathUtils.damp(camera.fov, targetFov, 10, delta);
+        camera.updateProjectionMatrix();
+
+        // Anchor camera in bike bodyGroup space with gentle lean/standing blend and landing dip.
+        riderEye.set(
+          KTM_F_POV.eyeOffset[0],
+          KTM_F_POV.eyeOffset[1] + yz.standing * 0.035 + vibY - landingImpulse * 0.012,
+          KTM_F_POV.eyeOffset[2] - yz.lean * 0.014,
+        );
+        currentBikeParts.bodyGroup.localToWorld(riderEye);
         camera.position.copy(riderEye);
-        camera.rotation.set(-.405 + state.pitch * .43 + terrainPitch, yaw + Math.PI, -state.roll*.37,'YXZ');
-      } else if (!state.isCrashed) {
-        const currentYaw = orbitYawRef.current - yaw;
-        const currentPitch = orbitPitchRef.current;
-        const dist = cameraDistanceRef.current + state.pitch * 0.3;
-
-        // Spherical orbit around character target
-        const cosPitch = Math.cos(currentPitch);
-        const sinPitch = Math.sin(currentPitch);
-        const sinYaw = Math.sin(currentYaw);
-        const cosYaw = Math.cos(currentYaw);
-
-        const offsetX = sinYaw * cosPitch * dist;
-        const offsetY = sinPitch * dist;
-        const offsetZ = -cosYaw * cosPitch * dist;
-
-        const targetCamX = targetX + offsetX;
-        const targetCamY = Math.max(heightAt(targetCamX, targetZ + offsetZ) + 0.4, targetY + offsetY);
-        const targetCamZ = targetZ + offsetZ;
-
-        const response = cameraSnap.current ? 1 : 1 - Math.exp(-12*delta);
-        camera.position.lerp(aim.set(targetCamX,targetCamY,targetCamZ),response);
-        camera.lookAt(targetX,targetY,targetZ);
+        const camPitch = computeKtmFPovPitch(state.pitch, terrainPitch, vibPitch, landingBob);
+        camera.rotation.set(camPitch, yaw + Math.PI, -state.roll * KTM_F_POV.rollCompensation, 'YXZ');
         cameraSnap.current = false;
       } else {
-        if (povRef.current && yz) camera.position.set(targetX - forwardX*4,groundHeight+2,targetZ-forwardZ*4);
-        camera.lookAt(targetX, groundHeight + 0.5, targetZ);
+        camera.near = helmetView ? .027 : .1;
+        camera.fov = THREE.MathUtils.damp(camera.fov, (helmetView ? 91 : 55) + state.speed*.27, 8, delta);
+        camera.updateProjectionMatrix();
+        if (helmetView && currentBikeParts) {
+          currentBikeParts.rider.helmetAnchor.getWorldPosition(riderEye);
+          riderEye.x += forwardX*.027;
+          riderEye.z += forwardZ*.027;
+          camera.position.copy(riderEye);
+          camera.rotation.set(-.405 + state.pitch * .43 + terrainPitch, yaw + Math.PI, -state.roll*.37,'YXZ');
+        } else if (!state.isCrashed) {
+          const currentYaw = orbitYawRef.current - yaw;
+          const currentPitch = orbitPitchRef.current;
+          const dist = cameraDistanceRef.current + state.pitch * 0.3;
+
+          // Spherical orbit around character target
+          const cosPitch = Math.cos(currentPitch);
+          const sinPitch = Math.sin(currentPitch);
+          const sinYaw = Math.sin(currentYaw);
+          const cosYaw = Math.cos(currentYaw);
+
+          const offsetX = sinYaw * cosPitch * dist;
+          const offsetY = sinPitch * dist;
+          const offsetZ = -cosYaw * cosPitch * dist;
+
+          const targetCamX = targetX + offsetX;
+          const targetCamY = Math.max(heightAt(targetCamX, targetZ + offsetZ) + 0.4, targetY + offsetY);
+          const targetCamZ = targetZ + offsetZ;
+
+          const response = cameraSnap.current ? 1 : 1 - Math.exp(-12*delta);
+          camera.position.lerp(aim.set(targetCamX,targetCamY,targetCamZ),response);
+          camera.lookAt(targetX,targetY,targetZ);
+          cameraSnap.current = false;
+        } else {
+          if (povRef.current && yz) camera.position.set(targetX - forwardX*4,groundHeight+2,targetZ-forwardZ*4);
+          camera.lookAt(targetX, groundHeight + 0.5, targetZ);
+        }
       }
 
       // --- Update Terrain Environment ---

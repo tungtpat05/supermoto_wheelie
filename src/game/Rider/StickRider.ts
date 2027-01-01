@@ -30,6 +30,7 @@ export class StickRider {
   };
 
   private fox: FoxRider | null = null;
+  private firstPerson = false;
   private skillPose: RiderSkillPose | null = null;
   private helmetRequest = 0;
   private disposed = false;
@@ -94,6 +95,7 @@ export class StickRider {
           return;
         }
         this.fox = fox;
+        fox.setFirstPerson(this.firstPerson);
         this.group.add(fox.root);
         this.applyPose();
       }).catch(err => {
@@ -138,6 +140,12 @@ export class StickRider {
   public setSkillPose(skill: RiderSkillPose | null) {
     this.skillPose = skill;
     this.applyPose();
+  }
+
+  /** Swaps local rider mesh index subset for cockpit FPV without mutating shared geometry. */
+  public setFirstPerson(enabled: boolean) {
+    this.firstPerson = enabled;
+    this.fox?.setFirstPerson(enabled);
   }
 
   /** A bounded arm pose only; the rider remains attached to the falling bike. */
@@ -251,6 +259,7 @@ export class StickRider {
 
   public dispose() {
     this.disposed = true;
+    this.firstPerson = false;
     this.helmetRequest++;
     this.helmetAnchor.clear();
     this.fox?.dispose();

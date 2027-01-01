@@ -15,6 +15,7 @@ import bike_wheels as wheels
 import fleet_hardware as fh
 from fleet_fork import ForkSpec, build_fork
 from fleet_tyres import resample_tyre, rubber
+from ktm_f_cockpit import build_cockpit, build_steering_neck, clean_stock_cockpit
 from rig_common import GlbScan, RigPacker, assembly
 
 assets = root / "src/assets/glbmodel"
@@ -64,16 +65,31 @@ split(
 split("FrontAxle", ((rf < 72) & (width > 34)) | ((y < 345) & (x > -725) & (x < -492) & (width > 34)))
 fork = x + 442.2 - fork_slope * (y - 600)
 t_seal = (y - 540) + fork_slope * (x + 475.5)
+# Exact fork-frame coordinates matching ktmf_fork (u < 0 forward of fork tubes, s > 0 up along fork)
+_fnorm = float(np.hypot(1.0, fork_slope))
+_fax = np.array([fork_slope, 1.0]) / _fnorm
+_fnx = np.array([1.0, -fork_slope]) / _fnorm
+_pseal = np.array(front, dtype=float) + 30.0 * _fnx + 299.6 * _fax
+_df = np.column_stack((x, y)) - _pseal
+u_f = _df @ _fnx
+s_f = _df @ _fax
+mask_s_top = 531.8 + 11.5 * np.clip(width / 96.0, 0.0, 1.0)
 slider = ((t_seal < 0) | ((t_seal < 30) & (fork < -32.5))) & (y > 240) & (x < -405) & (width > 34)
 split("Slider", slider & (abs(fork) < 76))
 split(
     "Steering",
+    # 1. Front fender & lower nose strictly forward of fork tubes / frame
     ((x < -435) & (y > 670) & (width < 105))
-    | ((x < -380) & (y > 765) & (width < 92))
-    | ((abs(fork) < 48) & (t_seal >= 0) & (y < 960) & (width > 48) & (width < 115))
-    | ((abs(fork) < 46) & (y >= 650) & (y < 960) & (width < 92))
-    | ((y > 765) & (x < fork_slope * (y - 600) - 365) & (width < 105))
-    | (y > 930),
+    | ((x < -380) & (y > 765) & (u_f < 10.0) & (width < 92))
+    # 2. Complete OEM headlight mask (orange surround, white lens, black crown, wraparound sides)
+    | ((u_f < -42.0) & (s_f >= 315.0) & (s_f <= mask_s_top) & (width < 128.0))
+    | ((u_f < -26.0) & (s_f >= 355.0) & (s_f <= np.minimum(mask_s_top, 495.0)) & (width >= 58.0) & (width < 128.0))
+    # 3. Left & right upper fork outer tubes ONLY (keep center head tube & gussets rigidly on Frame!)
+    | ((np.abs(u_f) < 34.0) & (t_seal >= 0) & (s_f < 450.0) & (width > 54.0) & (width < 118.0))
+    # 4. Lower front fender rear mounting bridge under lower clamp (strictly forward/below head tube)
+    | ((u_f < -4.0) & (s_f >= 235.0) & (s_f <= 345.0) & (width < 58.0))
+    # 5. Old stock outer handlebars/handguards (stripped by clean_stock_cockpit)
+    | ((y > 955.0) & (width > 110.0)),
 )
 split("WheelInteriorDiscard", ((rf < 228) | (rr < 208)) & (width < 58))
 split("Frame", free)
@@ -141,14 +157,19 @@ ktmf_fork = ForkSpec(
 
 
 def prepare_scene(scene):
-    seals = scene.objects["ForkSeals"]
-    seals.parent = scene.objects["Headstock"]
-    seals.matrix_parent_inverse = seals.parent.matrix_world.inverted()
+    headstock = scene.objects["Headstock"]
+    for name in ("ForkSeals", "Cockpit", "TftScreen"):
+        obj = scene.objects[name]
+        obj.parent = headstock
+        obj.matrix_parent_inverse = headstock.matrix_world.inverted()
 
 
 def build(out_path=assets / "rigged/ktm_exc_f_450.glb"):
     packer = RigPacker(scan)
+    print("Cockpit cut", clean_stock_cockpit(scan, parts, ktmf_fork))
     print("Fork fit", build_fork(scan, parts, packer, ktmf_wheels, ktmf_fork, fh.KTM_F_PALETTE))
+    print("Cockpit", build_cockpit(packer, ktmf_fork, scan=scan, parts=parts))
+    print("SteeringNeck", build_steering_neck(packer, ktmf_fork))
     for name in ["Frame", "Steering", "Swingarm"]:
         packer.scan_piece(
             name,
