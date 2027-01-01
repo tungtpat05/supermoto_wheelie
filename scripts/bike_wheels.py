@@ -21,12 +21,16 @@ armFinish = mat("Satin aluminium beam", (0.76, 0.76, 0.74), 0.29, 0.47)
 smoke = mat("Caliper - titanium", (0.15, 0.16, 0.17), 0.55, 0.36)
 red = mat("Adjuster - anodised red", (0.48, 0.014, 0.008), 0.65, 0.31)
 ktmOrange = mat("Adjuster - anodised orange", (0.64, 0.115, 0.008), 0.65, 0.31)
+pink = mat("Adjuster - anodised pink", (0.78, 0.14, 0.42), 0.65, 0.31)
 pad = mat("Friction pad", (0.055, 0.045, 0.036), 0.25, 0.61)
 gold = mat("Bronze ferrule", (0.46, 0.29, 0.115), 0.73, 0.32)
 rubber = mat("EPDM", (0.016, 0.014, 0.014), 0.05, 0.67)
 chainMat = mat("Nickel chain", (0.265, 0.25, 0.225), 0.8, 0.34)
 ivory = mat("Fork protector", (0.86, 0.86, 0.85), 0.03, 0.43)
 ktmGuard = mat("Fork protector orange", (0.95, 0.30, 0.08), 0.03, 0.40)
+pinkGuard = mat("Fork protector pink", (0.88, 0.28, 0.52), 0.03, 0.40)
+navyGuard = mat("Fork protector navy", (0.035, 0.075, 0.16), 0.03, 0.40)
+blackGuard = mat("Fork protector black", (0.025, 0.028, 0.032), 0.03, 0.40)
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,7 @@ class WheelSpec:
     front_hose_clip1: tuple = ((149, 66, 73), (158, 80, 72))
     rear_hose_pts: tuple = ((-147, 40, -81), (-239, 66, -80))
     swingarm_section: object = None
+    swingarm_mat: tuple = field(default_factory=lambda: armFinish)
 
 
 def polar(r, a):
@@ -492,10 +497,10 @@ def swingarm_end(batch, sign, cfg=None):
         if loops:
             prev = loops[-1]
             for j in range(len(current)):
-                batch.face((prev[j - 1], prev[j], current[j], current[j - 1]), armFinish, True)
+                batch.face((prev[j - 1], prev[j], current[j], current[j - 1]), cfg.swingarm_mat, True)
         loops.append(current)
-    batch.face(tuple(reversed(loops[0])), armFinish)
-    batch.face(tuple(loops[-1]), armFinish)
+    batch.face(tuple(reversed(loops[0])), cfg.swingarm_mat)
+    batch.face(tuple(loops[-1]), cfg.swingarm_mat)
 
 
 def fittings(prefix, cfg=None):

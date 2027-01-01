@@ -27,7 +27,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { SUN_DIRECTION } from '/src/game/GrasslandSky.ts';
 import { BIKES_DATABASE, DEFAULT_BIKE_ID } from '/src/game/BikeConfigs.ts';
 import { PhysicsEngine } from '/src/game/PhysicsEngine.ts';
-import { FANTIC_ID, KTM_F_ID, KTM_ID } from '/src/game/YZ125.ts';
+import { FANTIC_ID, KTM_F_ID, KTM_ID, NONAME1_ID, NONAME2_ID, PINK_ID } from '/src/game/ManualBike.ts';
 import { loadBikeModel } from '/src/game/BikeLoader.ts';
 import { HELMETS_DATABASE, DEFAULT_HELMET_ID } from '/src/game/Rider/HelmetConfig.ts';
 const scene=new THREE.Scene(); scene.background=new THREE.Color('#343b3c');
@@ -53,7 +53,7 @@ helmetSelect.value=DEFAULT_HELMET_ID;
 const lean=document.querySelector('#lean'), stand=document.querySelector('#stand');
 const fall=document.querySelector('#fall'), wheelie=document.querySelector('#wheelie');
 let parts,side=1,view='side',request=0;
-const isRigged = id => id === FANTIC_ID || id === KTM_ID || id === KTM_F_ID;
+const isRigged = id => id === FANTIC_ID || id === KTM_ID || id === KTM_F_ID || id === PINK_ID || id === NONAME1_ID || id === NONAME2_ID;
 if(isRigged(requested) && params.get('focus')==='rear'){
   document.querySelector('#focus').value='rear';
   if(params.get('side')==='brake')side=-1;

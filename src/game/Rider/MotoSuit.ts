@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { solveTwoBoneIK } from './RiderIK';
-import type { YZ125 } from '../YZ125';
+import type { ManualBike } from '../ManualBike';
 
 const V = T.Vector3;
 const up = new V(0, 1, 0);
@@ -100,7 +100,7 @@ export class MotoSuit {
     mesh.quaternion.setFromUnitVectors(up, d.normalize());
   }
 
-  pose(yz: YZ125, pitch: number, roll: number, grips: T.Vector3[], fall: number) {
+  pose(yz: ManualBike, pitch: number, roll: number, grips: T.Vector3[], fall: number) {
     const stand = yz.standing * (1 - fall);
     const pelvis = new V(-roll * .055, .887 + stand * .145, -.153 - yz.lean * .083 + stand * .052);
     const lean = .215 - yz.lean * .20 + pitch * .26 + stand * .23 + fall * .42;

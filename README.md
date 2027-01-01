@@ -14,14 +14,13 @@ Built with **React 19**, **Three.js**, **TypeScript**, and **Vite**.
 
 ---
 
-## YZ125 stunt mode
-
-![Yamaha ride and wheelie poses in Blender](docs/YZ125.jpg)
+## Manual gearbox stunt mode
 
 Use the translucent selectors at the top right to switch bikes, helmets, map and
-mode. Yamaha YZ125 uses the manual controls below. Fantasy Thunder 250 and
-Fantic XXF 450 retain their original automatic handling and wheel effects. All
-three can ride on the concrete yard, Mountain Road or the Grassland dirt trail.
+mode. Fantic XXF 450, KTM EXC 450, KTM EXC-F 450, Pink Thunder 23, Noname 1 and
+Noname 2 use the manual controls below. Remaining raw models retain automatic
+handling. All bikes can ride on the concrete yard, Mountain Road or the Grassland
+dirt trail.
 
 | Mode | Goal |
 | --- | --- |
@@ -29,7 +28,7 @@ three can ride on the concrete yard, Mountain Road or the Grassland dirt trail.
 | Training School | Accelerate, lift, hold for 3 m and land. |
 | Endless Wheelie | Land the longest possible wheelie. Selecting this in the bounded yard opens Grassland. |
 | Slow Race | Stay on one wheel from 10 m to 22 m, inside the lane. The longest time wins. Keep moving forward at 1 m/s or more. |
-| Stunt Challenge | Lift, balance, stand on the YZ or reach 60° on an automatic, then land for a triple score. |
+| Stunt Challenge | Lift, balance, stand on a manual bike or reach 60° on an automatic, then land for a triple score. |
 | Precision Landing | Put the front wheel down within 3 m of the 18 m line, between the flags. |
 | Slalom | Clear all six gates in order as quickly as possible. |
 | Ghost Replay | Finish the 250 m sprint between the flags. Press R to race your fastest saved ride. |
@@ -42,7 +41,7 @@ and remote bikes are scenery without collision.
 
 ### Keyboard
 
-| Key | YZ125 action |
+| Key | Manual bike action |
 | --- | --- |
 | Shift | Start or stop engine |
 | W | Throttle |
@@ -76,7 +75,7 @@ actual GLB with texture decoding stubbed. Validate lighting, audio, camera
 framing and latency in the target browser.
 
 `npm run build` produces the full site. `npm run build:offline` creates
-`artifacts/YZ125.html` with all three bikes, four helmets and three maps.
+`artifacts/SupermotoWheelie.html` with all bikes, helmets and maps.
 Open the file directly in a WebGL 2 browser for single-player modes.
 
 For multiplayer, run `npm run dev` or `npm run build` followed by
@@ -89,24 +88,20 @@ No public server is configured by the project.
 
 ### Model pipeline and limits
 
-The tuned 120 Hz model approximates a two-stroke power band, clutch coupling,
-six gears, pitch, lean and suspension. Ratios and dimensions are gameplay tuning.
-The articulated rider uses two-bone IK and stays attached during a fall.
-Blender replaces the fused wheel areas with dedicated tyres, spokes, rims,
-rotors, axles and calipers. The rotors spin with the hubs. The caliper brackets
-move with the lower fork and swingarm. The chain is a fixed visual guide.
-The remaining scan and rebuilt parts may have small seams at the joins.
+The tuned 120 Hz model approximates the power band, clutch coupling, six gears,
+pitch, lean and suspension. Ratios and dimensions are gameplay tuning. The
+articulated rider uses two-bone IK and stays attached during a fall. Blender
+replaces the fused wheel areas with dedicated tyres, spokes, rims, rotors,
+axles and calipers via shared [rig_common.py](scripts/rig_common.py) and
+[bike_wheels.py](scripts/bike_wheels.py). The rotors spin with the hubs and the
+caliper brackets move with the lower fork and swingarm.
 
-The optimized GLB is checked in. To regenerate it, extract the original
-`src/assets/glbmodel/bike/yamaha_yz_125.glb` from commit `ce15eaa`. Use
-separate input and output paths with Blender 5.3.
+Use Blender 5.3 with separate input and output paths to rebuild a rigged bike,
+for example:
 
 ```sh
-blender -b --factory-startup --python-exit-code 1 -P scripts/rig-yz125.py -- original.glb output.glb
-blender -b --factory-startup --python-exit-code 1 -P scripts/inspect-yz125.py -- output.glb artifacts/YZ125.blend
+blender -b --factory-startup --python-exit-code 1 -P scripts/rig-fantic.py
 ```
-
-Play the Blender timeline to inspect both wheels at 1 m/s.
 
 
 ## 📄 License

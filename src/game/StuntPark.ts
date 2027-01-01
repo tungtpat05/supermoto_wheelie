@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { PAD } from './YZ125';
+import { PAD } from './ManualBike';
 import { FIELD_NOISE } from './GrasslandMaterial';
 
 function tarmac() {

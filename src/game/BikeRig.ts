@@ -1,18 +1,13 @@
 import * as T from 'three';
 import { DriveChain } from './DriveChain';
 import { getRiderConfig } from './Rider/RiderConfig';
-import { FANTIC_ID, KTM_F_ID, KTM_ID, YZ_ID, wheelbase, type YZ125 } from './YZ125';
+import { FANTIC_ID, KTM_F_ID, KTM_ID, NONAME1_ID, NONAME2_ID, PINK_ID, wheelbase, type ManualBike } from './ManualBike';
 import type { PhysicsEngine } from './PhysicsEngine';
 import type { StickRider } from './Rider/StickRider';
 
 const V = T.Vector3;
 const defaultRake = new V(0, 1, -.505).normalize();
 const rigDimensions = {
-  [YZ_ID]: {
-    REAR: new V(0, .288, -.604), FRONT: new V(0, .292, .651),
-    PIVOT: new V(0, .406, -.164), STEM: new V(0, .86, .369),
-    RR: .289, RF: .301, armLength: .44, RAKE: defaultRake, v2: false, stanchionsOnSlider: false,
-  },
   [FANTIC_ID]: {
     REAR: new V(0, .2949, -.6527), FRONT: new V(0, .3029, .6494),
     PIVOT: new V(0, .413, -.195), STEM: new V(0, .86, .33),
@@ -28,8 +23,23 @@ const rigDimensions = {
     PIVOT: new V(0, .412, -.210), STEM: new V(0, .86, .275),
     RR: .2909, RF: .3052, armLength: .4596, RAKE: new V(0, 1, -.5551).normalize(), v2: true, stanchionsOnSlider: true,
   },
+  [PINK_ID]: {
+    REAR: new V(0, .2964, -.6764), FRONT: new V(0, .3032, .6540),
+    PIVOT: new V(0, .415, -.215), STEM: new V(0, .86, .342),
+    RR: .2793, RF: .2979, armLength: .4764, RAKE: new V(0, 1, -.490).normalize(), v2: true, stanchionsOnSlider: true,
+  },
+  [NONAME1_ID]: {
+    REAR: new V(0, .2946, -.6520), FRONT: new V(0, .3197, .6513),
+    PIVOT: new V(0, .385, -.230), STEM: new V(0, .86, .336),
+    RR: .2957, RF: .3166, armLength: .4316, RAKE: new V(0, 1, -.545).normalize(), v2: true, stanchionsOnSlider: true,
+  },
+  [NONAME2_ID]: {
+    REAR: new V(0, .2744, -.6465), FRONT: new V(0, .2762, .6421),
+    PIVOT: new V(0, .390, -.216), STEM: new V(0, .85, .343),
+    RR: .3066, RF: .3173, armLength: .4458, RAKE: new V(0, 1, -.451).normalize(), v2: true, stanchionsOnSlider: true,
+  },
 };
-type RigDimensions = (typeof rigDimensions)[typeof YZ_ID];
+type RigDimensions = (typeof rigDimensions)[typeof FANTIC_ID];
 
 function pivot(root: T.Object3D, parent: T.Group, name: string, point: T.Vector3) {
   const item = root.getObjectByName(name);
@@ -43,7 +53,7 @@ function pivot(root: T.Object3D, parent: T.Group, name: string, point: T.Vector3
 }
 
 /** The origin of the physics path is the rear axle projected onto the surface. */
-export class YZRig {
+export class BikeRig {
   readonly front: T.Group;
   readonly rear: T.Group;
   private arm: T.Group;
@@ -60,8 +70,8 @@ export class YZRig {
   private rotation = new T.Quaternion();
   private pose = new T.Euler(0, 0, 0, 'YXZ');
 
-  constructor(root: T.Group, body: T.Group, bikeId = YZ_ID) {
-    this.dimensions = rigDimensions[bikeId as keyof typeof rigDimensions] ?? rigDimensions[YZ_ID];
+  constructor(root: T.Group, body: T.Group, bikeId = FANTIC_ID) {
+    this.dimensions = rigDimensions[bikeId as keyof typeof rigDimensions] ?? rigDimensions[FANTIC_ID];
     const { REAR, FRONT, PIVOT, STEM, v2 } = this.dimensions;
     this.wheelbase = wheelbase(bikeId);
     const config = getRiderConfig(bikeId);
@@ -115,7 +125,7 @@ export class YZRig {
     this.chain?.update(0);
   }
 
-  update(dt: number, physics: PhysicsEngine, yz: YZ125, bike: T.Group, body: T.Group, rider: StickRider) {
+  update(dt: number, physics: PhysicsEngine, yz: ManualBike, bike: T.Group, body: T.Group, rider: StickRider) {
     const { RR, RF, PIVOT, STEM, armLength, RAKE } = this.dimensions;
     const { speed, pitch, roll, positionX: x, positionZ: z, park } = physics;
     const yaw = yz.heading, sin = Math.sin(yaw), cos = Math.cos(yaw);

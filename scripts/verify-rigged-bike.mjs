@@ -4,9 +4,16 @@ import { createServer } from 'vite';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PhysicsEngine } from '../src/game/PhysicsEngine.ts';
-import { usesManualGearbox, TICK } from '../src/game/YZ125.ts';
+import { usesManualGearbox, TICK } from '../src/game/ManualBike.ts';
 
-export async function verifyRiggedBike(bikeId, modelRegex, label, minTyreTris = 80000, stanchionsOnSlider = false) {
+export async function verifyRiggedBike(
+  bikeId,
+  modelRegex,
+  label,
+  minTyreTris = 80000,
+  stanchionsOnSlider = false,
+  expectedCategory = '4-Stroke',
+) {
   // Exercise BikeLoader, the actual GLBs, contact points and cached scene clones.
   // Only replace HTTP and the browser's GPU texture decoder.
   globalThis.self = globalThis;
@@ -18,7 +25,7 @@ export async function verifyRiggedBike(bikeId, modelRegex, label, minTyreTris = 
     const { getBikeConfig } = await vite.ssrLoadModule('/src/game/BikeConfigs.ts');
     const config = getBikeConfig(bikeId);
     assert.match(config.modelUrl, modelRegex);
-    assert.equal(config.engineCategory, '4-Stroke');
+    assert.equal(config.engineCategory, expectedCategory);
     globalThis.window = globalThis;
     GLTFLoader.prototype.load = function (url, done, _progress, reject) {
       readFile(url.split('?')[0].replace(/^\//,'')).then(bytes =>

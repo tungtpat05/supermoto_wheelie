@@ -1,8 +1,8 @@
 import { build } from 'vite';
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 
-const dir = 'artifacts/yz-standalone';
-await build({ mode:'yz-offline', build:{ outDir:dir, copyPublicDir:false, emptyOutDir:true } });
+const dir = 'artifacts/offline-standalone';
+await build({ mode:'offline', build:{ outDir:dir, copyPublicDir:false, emptyOutDir:true } });
 const files = await readdir(dir+'/assets');
 const asset = (prefix, suffix) => files.find(f => f.startsWith(prefix) && f.endsWith(suffix));
 const js = await readFile(dir+'/assets/'+asset('index-','.js'),'utf8');
@@ -29,5 +29,5 @@ const html = template.replace(/<script type="module".*?<\/script>/, '')
   .replace(/<link rel="stylesheet".*?>/, () => '<style>'+css+'</style>')
   .replace('</body>', () => '<script type="module">'+code.replace(/<\/script/gi,'<\\/script')+'</script></body>');
 await mkdir('artifacts',{recursive:true});
-await writeFile('artifacts/YZ125.html',html);
-console.log('Offline build: artifacts/YZ125.html');
+await writeFile('artifacts/SupermotoWheelie.html',html);
+console.log('Offline build: artifacts/SupermotoWheelie.html');

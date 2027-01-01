@@ -60,10 +60,20 @@ export const RIDER_CONFIGS: Record<string, RiderBikeConfig> = {
     leftHandlebar: [0.305, 1.036, 0.173], rightHandlebar: [-0.305, 1.036, 0.173],
     leftFootPeg: [0.172, 0.355, -0.140], rightFootPeg: [-0.172, 0.355, -0.140],
   },
+  noname_1: {
+    seat: [0, 0.850, -0.185],
+    leftHandlebar: [0.325, 1.067, 0.193], rightHandlebar: [-0.325, 1.067, 0.193],
+    leftFootPeg: [0.175, 0.365, -0.156], rightFootPeg: [-0.175, 0.365, -0.156],
+  },
+  noname_2: {
+    seat: [0, 0.844, -0.190],
+    leftHandlebar: [0.335, 1.072, 0.197], rightHandlebar: [-0.335, 1.072, 0.197],
+    leftFootPeg: [0.178, 0.352, -0.170], rightFootPeg: [-0.178, 0.352, -0.170],
+  },
   pink_thunder_23: {
-    seat: [0, 0.830, -0.18],
-    leftHandlebar: [0.330, 1.045, 0.200], rightHandlebar: [-0.330, 1.045, 0.200],
-    leftFootPeg: [0.175, 0.372, -0.158], rightFootPeg: [-0.175, 0.372, -0.158],
+    seat: [0, 0.831, -0.180],
+    leftHandlebar: [0.330, 1.047, 0.159], rightHandlebar: [-0.330, 1.047, 0.159],
+    leftFootPeg: [0.175, 0.377, -0.159], rightFootPeg: [-0.175, 0.377, -0.159],
   },
   'sm-neon-graphic': {
     seat: [0, 0.835, -0.18],
@@ -74,11 +84,6 @@ export const RIDER_CONFIGS: Record<string, RiderBikeConfig> = {
     seat: [0, 0.830, -0.16],
     leftHandlebar: [0.320, 1.045, 0.180], rightHandlebar: [-0.320, 1.045, 0.180],
     leftFootPeg: [0.195, 0.388, -0.165], rightFootPeg: [-0.195, 0.388, -0.165],
-  },
-  yamaha_yz_125: {
-    seat: [0, 0.832, -0.16],
-    leftHandlebar: [0.270, 1.057, 0.190], rightHandlebar: [-0.270, 1.057, 0.190],
-    leftFootPeg: [0.175, 0.365, -0.170], rightFootPeg: [-0.175, 0.365, -0.170],
   },
 };
 

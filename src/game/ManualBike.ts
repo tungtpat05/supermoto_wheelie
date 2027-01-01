@@ -17,14 +17,23 @@ export interface Controls {
 export const TICK = 1 / 120;
 export const PAD = { left: -48, right: 48, start: -38, end: 362 };
 export { GATES } from './Routes.ts';
-export const YZ_ID = 'yamaha_yz_125';
 export const FANTIC_ID = 'fantic_xxf_450';
 export const KTM_ID = 'ktm_exc_450';
 export const KTM_F_ID = 'ktm_exc_f_450';
+export const PINK_ID = 'pink_thunder_23';
+export const NONAME1_ID = 'noname_1';
+export const NONAME2_ID = 'noname_2';
 export const usesManualGearbox = (id: string) =>
-  id === YZ_ID || id === FANTIC_ID || id === KTM_ID || id === KTM_F_ID;
+  id === FANTIC_ID || id === KTM_ID || id === KTM_F_ID
+  || id === PINK_ID || id === NONAME1_ID || id === NONAME2_ID;
 export const wheelbase = (id: string) =>
-  id === FANTIC_ID ? 1.3021 : id === KTM_ID ? 1.3047 : id === KTM_F_ID ? 1.3011 : 1.255;
+  id === FANTIC_ID ? 1.3021
+  : id === KTM_ID ? 1.3047
+  : id === KTM_F_ID ? 1.3011
+  : id === PINK_ID ? 1.3304
+  : id === NONAME1_ID ? 1.3033
+  : id === NONAME2_ID ? 1.2886
+  : 1.3021;
 export const LIMIT = 11900;
 export const IDLE = 1850;
 // Gameplay tuning for the compact scan. Road speed in m/s at the limiter.
@@ -41,7 +50,7 @@ export function torqueAt(rpm: number) {
   return M.lerp(band[index], band[index + 1], sample - index);
 }
 
-export class YZ125 extends Slalom {
+export class ManualBike extends Slalom {
   gear = 1;
   rpm = 0;
   gas = 0;

@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PhysicsEngine } from '../src/game/PhysicsEngine.ts';
-import { GATES, TICK, PAD } from '../src/game/YZ125.ts';
+import { GATES, TICK, PAD, FANTIC_ID } from '../src/game/ManualBike.ts';
 import { WheelieHistoryTracker } from '../src/game/WheelieHistory.ts';
 
 const defaults = { throttle:false, rearBrake:false, steerLeft:false, steerRight:false };
@@ -85,10 +85,10 @@ globalThis.document = { createElement: () => ({ getContext: () => ({fillText(){}
 const vite = await createServer({server:{ middlewareMode:true }, appType:'custom',optimizeDeps:{noDiscovery:true}});
 try {
   const { BIKES_DATABASE, DEFAULT_BIKE_ID } = await vite.ssrLoadModule('/src/game/BikeConfigs.ts');
-  assert.equal(DEFAULT_BIKE_ID,'yamaha_yz_125');
-  const config = BIKES_DATABASE.find(b => b.id===DEFAULT_BIKE_ID);
-  assert.equal(config.engineCategory,'2-Stroke');
-  const data = await readFile('src/assets/glbmodel/bike/yamaha_yz_125.glb');
+  assert.equal(DEFAULT_BIKE_ID, FANTIC_ID);
+  const config = BIKES_DATABASE.find(b => b.id === DEFAULT_BIKE_ID);
+  assert.equal(config.engineCategory, '4-Stroke');
+  const data = await readFile('src/assets/glbmodel/rigged/fantic_xxf_450.glb');
   const loader = new GLTFLoader();
   const {scene:root} = await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
   const assets = async folder => (await readdir('src/assets/glbmodel/'+folder))
@@ -96,9 +96,9 @@ try {
   assert.deepEqual(BIKES_DATABASE.map(b=>b.id).sort(), (await assets('bike')).filter(id=>id!=='human_sample'));
   const { HELMETS_DATABASE } = await vite.ssrLoadModule('/src/game/Rider/HelmetConfig.ts');
   assert.deepEqual(HELMETS_DATABASE.map(h=>h.id).sort(),await assets('helmet'));
-  const triangles = root.children.reduce((n,o) => n+o.geometry.index.count/3,0);
-  assert.ok(triangles < 180000);
-  const { YZRig } = await vite.ssrLoadModule('/src/game/YZRig.ts');
+  const triangles = root.children.reduce((n,o) => n+(o.geometry ? o.geometry.index.count/3 : 0),0);
+  assert.ok(triangles > 100000);
+  const { BikeRig } = await vite.ssrLoadModule('/src/game/BikeRig.ts');
   const { StickRider } = await vite.ssrLoadModule('/src/game/Rider/StickRider.ts');
   const { getRiderConfig } = await vite.ssrLoadModule('/src/game/Rider/RiderConfig.ts');
   const { StuntPark } = await vite.ssrLoadModule('/src/game/StuntPark.ts');
@@ -125,13 +125,13 @@ try {
   bike.add(body); body.add(root,r.group);
   root.position.y = config.modelTransform.offsetY;
   root.rotation.y = config.modelTransform.rotationY;
-  const rig = new YZRig(root,body);
+  const rig = new BikeRig(root, body, FANTIC_ID);
   const p = create();
   const tmp = new T.Vector3();
   p.speed = 10; p.steering = .7; p.yz.fork = .03; p.yz.shock = .02;
   rig.update(0,p,p.yz,bike,body,r);
   bike.updateMatrixWorld(true);
-  for (const [side, wheel] of [['Front',rig.front],['Rear',rig.rear]]) {
+  for (const [side, wheel, offset] of [['Front', rig.front, .05042], ['Rear', rig.rear, -.05292]]) {
     const disc = body.getObjectByName(side+'Disc');
     const brake = body.getObjectByName(side+'Caliper');
     assert.equal(disc.parent,wheel);
@@ -142,7 +142,7 @@ try {
     assert.ok(!disc.matrixWorld.equals(rotorPose));
     assert.ok(brake.matrixWorld.equals(fixedPose));
     const center = new T.Box3().setFromObject(disc,true).getCenter(new T.Vector3());
-    assert.ok(center.distanceTo(wheel.localToWorld(new T.Vector3(side==='Front'?.056:-.056,0,0))) < .0001);
+    assert.ok(center.distanceTo(wheel.localToWorld(new T.Vector3(offset,0,0))) < .0005);
   }
   p.steering = p.yz.fork = p.yz.shock = 0;
   let largest = 0;

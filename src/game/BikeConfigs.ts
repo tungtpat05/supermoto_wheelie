@@ -11,6 +11,9 @@ const modelFiles = import.meta.glob([
   '!../assets/glbmodel/bike/fantic_xxf_450.glb', '../assets/glbmodel/rigged/fantic_xxf_450.glb',
   '!../assets/glbmodel/bike/ktm_exc_450.glb', '../assets/glbmodel/rigged/ktm_exc_450.glb',
   '!../assets/glbmodel/bike/ktm_exc_f_450.glb', '../assets/glbmodel/rigged/ktm_exc_f_450.glb',
+  '!../assets/glbmodel/bike/noname_1.glb', '../assets/glbmodel/rigged/noname_1.glb',
+  '!../assets/glbmodel/bike/noname_2.glb', '../assets/glbmodel/rigged/noname_2.glb',
+  '!../assets/glbmodel/bike/pink_thunder_23.glb', '../assets/glbmodel/rigged/pink_thunder_23.glb',
 ], { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 export interface BikeConfig {
@@ -28,7 +31,9 @@ const tunedModels: Record<string, Partial<Pick<BikeConfig, 'color' | 'engineCate
   honda_crf_250: { color: '#dc2626', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .648, fenderTip: [0, .96, -1.06], riderOffset: [0, .88, -.15] } },
   ktm_exc_450: { color: '#f97316', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .869, -.948], riderOffset: [0, .88, -.15] } },
   ktm_exc_f_450: { color: '#f97316', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .847, -.859], riderOffset: [0, .88, -.15] } },
-  yamaha_yz_125: { color: '#3b82f6', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .89, -.95], riderOffset: [0, .88, -.15] } },
+  noname_1: { color: '#2563eb', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .769, -.935], riderOffset: [0, .88, -.15] } },
+  noname_2: { color: '#1e3a8a', engineCategory: '4-Stroke', soundType: '4stroke_deep', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .788, -.918], riderOffset: [0, .88, -.15] } },
+  pink_thunder_23: { color: '#ec4899', engineCategory: '2-Stroke', soundType: '2stroke_screamer', modelTransform: { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .827, -.843], riderOffset: [0, .88, -.15] } },
 };
 const defaultPhysics: BikePhysicsTuning = { maxSpeed: 25.5, accelerationPower: 8.5, brakePower: 22, throttlePitchTorque: 4, leanPitchTorque: 3, brakePitchTorque: 7.5, balanceAngle: .98, scrapeAngle: 1.36, crashAngle: Math.PI / 2 };
 const genericTransform: BikeConfig['modelTransform'] = { scale: 1, rotationY: Math.PI / 2, offsetY: .55, fenderTip: [0, .88, -1.08], riderOffset: [0, .88, -.15] };
@@ -49,5 +54,5 @@ export const BIKES_DATABASE: BikeConfig[] = Object.entries(modelFiles)
   return { id, name: displayName(id), brand: id.split(/[_-]/)[0].toUpperCase(), engine: 'Dirt bike', engineCategory, color: tuned.color || ['#eab308', '#22c55e', '#a855f7', '#f97316'][index % 4], soundType: tuned.soundType || (engineCategory === '2-Stroke' ? '2stroke_heavy' : '4stroke_deep'), modelType: 'glb' as const, modelUrl, modelTransform: { ...genericTransform, ...tuned.modelTransform }, physics: { ...defaultPhysics, ...tuned.physics }, wheelVisualConfig: WHEEL_VISUAL_CONFIGS[id] };
 }).sort((a, b) => a.name.localeCompare(b.name));
 
-export const DEFAULT_BIKE_ID = BIKES_DATABASE.find(b => b.id === 'yamaha_yz_125')?.id || BIKES_DATABASE[0]?.id || '';
+export const DEFAULT_BIKE_ID = BIKES_DATABASE.find(b => b.id === 'fantic_xxf_450')?.id || BIKES_DATABASE[0]?.id || '';
 export function getBikeConfig(bikeId: string): BikeConfig { return BIKES_DATABASE.find(bike => bike.id === bikeId) || BIKES_DATABASE[0]; }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { YZ125 } from '../YZ125';
+import { ManualBike } from '../ManualBike';
 import { FoxRider, type RiderSkillPose } from './FoxRider';
 import { solveTwoBoneIK } from './RiderIK';
 import { RIDER_DEBUG_ENABLED, RIDER_DEFAULTS, type RiderBikeConfig } from './RiderConfig';
@@ -113,7 +113,7 @@ export class StickRider {
     this.inertia = speed === undefined ? 0 : THREE.MathUtils.damp(this.inertia, target, 8, dt);
   }
 
-  public ride(yz: YZ125, pitch: number, roll: number, grips: THREE.Vector3[], speed?: number, dt = 0) {
+  public ride(yz: ManualBike, pitch: number, roll: number, grips: THREE.Vector3[], speed?: number, dt = 0) {
     this.updateMotion(speed, dt);
     this.poseState.pitch = pitch;
     this.poseState.roll = roll;

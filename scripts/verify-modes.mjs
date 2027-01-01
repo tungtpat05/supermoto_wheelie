@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { rideRoom } from './ride-room.ts';
 import { PhysicsEngine } from '../src/game/PhysicsEngine.ts';
-import { TICK, YZ_ID } from '../src/game/YZ125.ts';
+import { TICK, FANTIC_ID } from '../src/game/ManualBike.ts';
 import { RideSession } from '../src/game/RideSession.ts';
 import { WheelieHistoryTracker } from '../src/game/WheelieHistory.ts';
 import { GATES, gateX, MAPS } from '../src/game/Routes.ts';
@@ -17,7 +17,7 @@ Object.defineProperty(globalThis,'localStorage',{value:{
 
 function trial(mode,pre,release) {
   const p = new PhysicsEngine(), h = new WheelieHistoryTracker();
-  const s = new RideSession('park',mode,YZ_ID);
+  const s = new RideSession('park',mode,FANTIC_ID);
   p.setupRide(true,'park');
   for (let j=0; j<900; j++) {
     const t=j-pre;
@@ -68,14 +68,14 @@ console.log('PASS all routes, slalom, barriers and free ride');
 
 const p = new PhysicsEngine();
 p.setupRide(true,'park');
-const trialGhost = new RideSession('park','ghost',YZ_ID);
+const trialGhost = new RideSession('park','ghost',FANTIC_ID);
 for (let i=0;i<3200;i++) trialGhost.step(p,p.update(TICK,{...keys,throttle:true}),null);
 assert.match(trialGhost.describe(p),/New best/);
-const replay = new RideSession('park','ghost',YZ_ID);
+const replay = new RideSession('park','ghost',FANTIC_ID);
 p.reset();
 for (let i=0;i<100;i++) replay.step(p,p.update(TICK,{...keys,throttle:true}),null);
 assert.ok(Math.abs(replay.ghost()[1]-p.positionZ)<.03);
-assert.doesNotMatch(new RideSession('field','ghost',YZ_ID).describe(p),/Race your ghost/);
+assert.doesNotMatch(new RideSession('field','ghost',FANTIC_ID).describe(p),/Race your ghost/);
 console.log('PASS 250 m record, replay interpolation and storage per map');
 
 const server = createServer();
@@ -83,7 +83,7 @@ rideRoom(server);
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const host = '127.0.0.1:'+server.address().port;
-const clients = ['park/'+YZ_ID,'park/fantic_xxf_450','field/'+YZ_ID].map(path =>
+const clients = ['park/'+FANTIC_ID,'park/ktm_exc_450','field/'+FANTIC_ID].map(path =>
   new WebSocket('ws://'+host+'/ride-room/'+path,{origin:'http://'+host}));
 try {
   await Promise.all(clients.map(c=>once(c,'open')));
@@ -96,7 +96,7 @@ try {
   sender.send(JSON.stringify(pose));
   const data = await first;
   assert.deepEqual(data.pose,pose);
-  assert.equal(data.bike,YZ_ID);
+  assert.equal(data.bike,FANTIC_ID);
   const last = nextFrame();
   sender.close();
   assert.equal((await last).pose,null);

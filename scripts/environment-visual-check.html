@@ -27,7 +27,7 @@ function setQuality(){const preset=QUALITY_PRESETS[quality.value];renderer.setPi
 quality.onchange=setQuality;setQuality();
 function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
-const parts=await loadBikeModel('yamaha_yz_125');scene.add(parts.bikeGroup);
+const parts=await loadBikeModel('fantic_xxf_450');scene.add(parts.bikeGroup);
 await parts.rider.setHelmet(DEFAULT_HELMET_ID);
 let x=0,z=0,driving=false,wheelie=false,side=false,previous=performance.now(),frames=0,elapsed=0,fps=0;
 document.querySelector('#drive').onclick=()=>{driving=!driving};

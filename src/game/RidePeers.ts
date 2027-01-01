@@ -5,7 +5,7 @@ import { loadBikeModel } from './BikeLoader';
 import { PhysicsEngine } from './PhysicsEngine';
 import type { SupermotoParts } from './SupermotoMesh';
 import { interpolate, poseOf, type Pose, type RideSession } from './RideSession';
-import { usesManualGearbox } from './YZ125';
+import { usesManualGearbox } from './ManualBike';
 import type { RideMap } from './Routes';
 
 class Replica {

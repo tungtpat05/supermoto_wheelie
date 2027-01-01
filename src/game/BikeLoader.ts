@@ -1,5 +1,5 @@
-import { YZRig } from './YZRig';
-import { FANTIC_ID, KTM_F_ID, KTM_ID, usesManualGearbox } from './YZ125';
+import { BikeRig } from './BikeRig';
+import { FANTIC_ID, KTM_F_ID, KTM_ID, NONAME1_ID, NONAME2_ID, PINK_ID, usesManualGearbox } from './ManualBike';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getBikeConfig } from './BikeConfigs';
@@ -97,7 +97,7 @@ export async function loadBikeModel(
   clonedModel.scale.setScalar(transform.scale);
   bodyGroup.add(clonedModel);
 
-  const rig = usesManualGearbox(bikeId) ? new YZRig(clonedModel, bodyGroup, bikeId) : undefined;
+  const rig = usesManualGearbox(bikeId) ? new BikeRig(clonedModel, bodyGroup, bikeId) : undefined;
   const wheelRotationEffect = !rig && config.wheelVisualConfig
     ? new WheelRotationEffect(clonedModel, config.wheelVisualConfig)
     : undefined;
@@ -122,6 +122,9 @@ export async function loadBikeModel(
   const exhaustTip = bikeId === FANTIC_ID ? new THREE.Vector3(-.113,.768,-.666)
     : bikeId === KTM_ID ? new THREE.Vector3(-.098,.712,-.670)
     : bikeId === KTM_F_ID ? new THREE.Vector3(-.089,.769,-.694)
+    : bikeId === PINK_ID ? new THREE.Vector3(-.115,.761,-.649)
+    : bikeId === NONAME1_ID ? new THREE.Vector3(-.075,.765,-.615)
+    : bikeId === NONAME2_ID ? new THREE.Vector3(-.103,.747,-.664)
     : rig ? new THREE.Vector3(-.108,.762,-.713) : new THREE.Vector3(0, 0.78, -0.98);
   const exhaustEmitter = new THREE.Group();
   exhaustEmitter.position.copy(exhaustTip);

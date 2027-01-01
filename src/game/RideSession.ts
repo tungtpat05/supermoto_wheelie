@@ -1,6 +1,6 @@
 import { DRILLS, GATES, pathX, type Mode, type RideMap } from './Routes.ts';
 import type { PhysicsEngine, PhysicsState } from './PhysicsEngine.ts';
-import { TICK, wheelbase } from './YZ125.ts';
+import { TICK, wheelbase } from './ManualBike.ts';
 
 export function readSaved(key:string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -51,7 +51,6 @@ export class RideSession {
     this.key = 'ride.v1.'+bike+'.'+map+'.'+mode;
     const saved = readSaved(this.key);
     this.best = saved!==null && Number.isFinite(Number(saved)) ? Number(saved) : null;
-    if (mode==='slalom' && map==='park' && bike==='yamaha_yz_125') this.best ??= Number(readSaved('yz.bestTime')) || null;
     if (mode==='ghost') {
       this.replay = readReplay(this.key+'.ghost');
       this.best = this.replay?.seconds ?? null;

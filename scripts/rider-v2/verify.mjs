@@ -128,7 +128,7 @@ export async function verifyKit(StickRider, configs) {
         }
         console.log('PASS KTM EXC 450 rigid boots, seated and standing wheelie');
       }
-      if (id === 'yamaha_yz_125') {
+      if (id === 'fantic_xxf_450') {
         const previous = new T.Quaternion(), next = previous.clone();
         for (let j = -1000; j <= 1000; j++) {
           test(0, 0, 0, j/1000, 0);

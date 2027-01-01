@@ -1,4 +1,4 @@
-import { YZ125, PAD, LIMIT, type Controls } from './YZ125.ts';
+import { ManualBike, PAD, LIMIT, type Controls } from './ManualBike.ts';
 import { surface, roadX, Slalom, type RideMap } from './Routes.ts';
 import * as THREE from 'three';
 
@@ -9,7 +9,7 @@ const CRASH_FALL_DRAG = 1.5;
 const CRASH_SLIDE_FRICTION = 8.5;
 
 export interface PhysicsState {
-  yz?: ReturnType<YZ125['telemetry']>;
+  yz?: ReturnType<ManualBike['telemetry']>;
   speed: number; // m/s
   speedKmh: number; // km/h
   rpmRatio: number; // 0.0 - 1.0
@@ -30,7 +30,7 @@ export interface PhysicsState {
 }
 
 export class PhysicsEngine {
-  public yz: YZ125 | null = null;
+  public yz: ManualBike | null = null;
   map: RideMap = 'field';
   heightAt = surface(this.map);
   slalom = false;
@@ -45,8 +45,8 @@ export class PhysicsEngine {
   }
   private crashDirection = new THREE.Vector2(0, 1);
 
-  setupRide(yamaha: boolean, map: RideMap | boolean, slalom = map === true) {
-    this.yz = yamaha ? new YZ125() : null;
+  setupRide(manual: boolean, map: RideMap | boolean, slalom = map === true) {
+    this.yz = manual ? new ManualBike() : null;
     this.map = typeof map === 'boolean' ? map ? 'park' : 'field' : map;
     this.heightAt = surface(this.map);
     this.slalom = slalom;
@@ -121,7 +121,7 @@ export class PhysicsEngine {
 
   public reset() {
     this.arcadeCourse = new Slalom();
-    if (this.yz) this.yz = new YZ125();
+    if (this.yz) this.yz = new ManualBike();
     this.speed = 0;
     this.pitch = 0;
     this.pitchVelocity = 0;

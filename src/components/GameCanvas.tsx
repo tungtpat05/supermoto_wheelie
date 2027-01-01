@@ -1,4 +1,4 @@
-import { TICK, usesManualGearbox, type Controls } from '../game/YZ125';
+import { TICK, usesManualGearbox, type Controls } from '../game/ManualBike';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { createSupermotoBike, type SupermotoParts } from '../game/SupermotoMesh';

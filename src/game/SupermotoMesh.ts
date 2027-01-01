@@ -1,4 +1,4 @@
-import type { YZRig } from './YZRig';
+import type { BikeRig } from './BikeRig';
 import * as THREE from 'three';
 import type { WheelRotationEffect } from './WheelRotationEffect';
 import { StickRider } from './Rider/StickRider';
@@ -13,7 +13,7 @@ export interface SupermotoParts {
   fenderTip: THREE.Vector3;
   sparksEmitter: THREE.Group;
   exhaustEmitter: THREE.Group;
-  rig?: YZRig;
+  rig?: BikeRig;
   wheelRotationEffect?: WheelRotationEffect;
   rider: StickRider;
 }
