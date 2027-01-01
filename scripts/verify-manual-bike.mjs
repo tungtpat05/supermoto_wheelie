@@ -131,7 +131,7 @@ try {
   p.speed = 10; p.steering = .7; p.yz.fork = .03; p.yz.shock = .02;
   rig.update(0,p,p.yz,bike,body,r);
   bike.updateMatrixWorld(true);
-  for (const [side, wheel, offset] of [['Front', rig.front, .05042], ['Rear', rig.rear, -.05292]]) {
+  for (const [side, wheel, offset] of [['Front', rig.front, .04742], ['Rear', rig.rear, -.05292]]) {
     const disc = body.getObjectByName(side+'Disc');
     const brake = body.getObjectByName(side+'Caliper');
     assert.equal(disc.parent,wheel);

@@ -61,6 +61,7 @@ class WheelSpec:
     front_hose_clip1: tuple = ((149, 66, 73), (158, 80, 72))
     rear_hose_pts: tuple = ((-147, 40, -81), (-239, 66, -80))
     swingarm_section: object = None
+    swingarm_xs: tuple = None
     swingarm_mat: tuple = field(default_factory=lambda: armFinish)
 
 
@@ -472,7 +473,7 @@ def default_swingarm_section(x, sign):
 def swingarm_end(batch, sign, cfg=None):
     cfg = cfg or WheelSpec()
     section_fn = cfg.swingarm_section or default_swingarm_section
-    xs = [*range(-350, -149, 10), -140, -112, -80, -56, -22, 14, 21, 26, 30, 32]
+    xs = cfg.swingarm_xs or (*range(-350, -149, 10), -140, -112, -80, -56, -22, 14, 21, 26, 30, 32)
     loops = []
     for x in xs:
         top, bottom, outer, inner = section_fn(x, sign)

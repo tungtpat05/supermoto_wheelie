@@ -11,7 +11,7 @@ const rigDimensions = {
   [FANTIC_ID]: {
     REAR: new V(0, .2949, -.6527), FRONT: new V(0, .3029, .6494),
     PIVOT: new V(0, .413, -.195), STEM: new V(0, .86, .33),
-    RR: .296, RF: .302, armLength: .4577, RAKE: defaultRake, v2: true, stanchionsOnSlider: false,
+    RR: .296, RF: .302, armLength: .4577, RAKE: defaultRake, v2: true, stanchionsOnSlider: true,
   },
   [KTM_ID]: {
     REAR: new V(0, .2801, -.6505), FRONT: new V(0, .2765, .6542),
@@ -99,9 +99,9 @@ export class BikeRig {
       addPinkLod(root, 'Steering');
     }
     this.stem = pivot(root, body, bikeId === PINK_ID ? 'SteeringLOD' : 'Steering', STEM);
-    if (bikeId === PINK_ID) {
+    if (v2) {
       const seals = root.getObjectByName('ForkSeals');
-      if (!seals) throw new Error('Missing Pink V3 fork seals');
+      if (!seals) throw new Error('Missing fork seals for ' + bikeId);
       this.stem.attach(seals);
     }
     this.slider = pivot(root, this.stem, 'Slider', new V());

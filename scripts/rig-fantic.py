@@ -12,6 +12,9 @@ root = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "scripts"))
 import bike_wheels as wheels
+import fleet_hardware as fh
+from fleet_fork import ForkSpec, build_fork
+from fleet_tyres import resample_tyre, rubber
 from rig_common import GlbScan, RigPacker, assembly
 
 assets = root / "src/assets/glbmodel"
@@ -20,6 +23,7 @@ x, y, z = scan.points[scan.faces].mean(1).T
 width = abs(z + 2)
 front = (-649.4, 302.9)
 rear = (652.7, 294.9)
+fork_slope = 0.505
 rf = np.hypot(x - front[0], y - front[1])
 rr = np.hypot(x - rear[0], y - rear[1])
 parts = {}
@@ -45,7 +49,7 @@ for side, r, rim, bead, limit, half in [
     split(side + "Rim", wheel & (r >= rim))
     split(side + "Spokes", (r < rim) & (width < np.where(r < 60, 43, 35)))
 
-# Reserve the fused areas for the new hardware. Only the tyre and outer rim survive.
+# Reserve the fused areas for the new hardware. Only the tyre tread is resampled.
 split("FrontDisc", (rf < 108) & (z > 32) & (z < 66))
 split("RearDisc", (rr < 122) & (z < -34) & (z > -76))
 split("RearSprocket", (rr < 88) & (z > 31) & (z < 72))
@@ -59,8 +63,8 @@ split(
     | ((x > 476) & (rr < 175) & (z < -38) & (y < 290)),
 )
 split("FrontAxle", (rf < 32) & (width > 40))
-fork = x + 447 - 0.505 * (y - 600)
-slider = (y + 0.505 * (x + 460) < 553) & (y > 255) & (x < -416) & (width > 35)
+fork = x + 447 - fork_slope * (y - 600)
+slider = (y + fork_slope * (x + 460) < 553) & (y > 255) & (x < -416) & (width > 35)
 split("Slider", slider & (abs(fork) < 76))
 split(
     "Steering",
@@ -71,84 +75,83 @@ split(
     | (y > 936)
     | ((y > 911) & (x < -80) & (width < 35)),
 )
+# Drop any interior spoke-root remnants inside the rolled rim bore so zero debris stays on Frame.
+split("WheelInteriorDiscard", ((rf < 224) | (rr < 195)) & (width < 48))
 split("Frame", free)
 
-# Remove the old spoke roots, axle slots and the bridge fused to the hose.
-parts["RearRim"] &= (rr > 195) | (width > 19)
-parts["FrontRim"] &= (rf > 224) | (width > 19)
 parts["Swingarm"] &= x < 319
 dx, dy = x - front[0], y - front[1]
-parts["Slider"] &= np.where(z > 0, dy + 0.505 * (dx - 39) > 62, dy > 28) & (
-    (dx < 72 + 0.505 * dy) | (dy > 75) | (z < 0)
+parts["Slider"] &= np.where(z > 0, dy + fork_slope * (dx - 39) > 62, dy > 28) & (
+    (dx < 72 + fork_slope * dy) | (dy > 75) | (z < 0)
+)
+
+fantic_wheels = wheels.WheelSpec(front_disc_z=53.0)
+fantic_fork = ForkSpec(
+    front=front,
+    fork_slope=fork_slope,
+    u_seal=42.5,
+    s_seal=308.6,
+    s_guard=-52.0,
+    z_left=74.5,
+    z_right=-78.2,
+    r_out=22.8,
+    r_in=17.0,
+    s_bot=-270.0,
+    s_top=36.0,
+    guard_s_lo=-230.0,
+    guard_s_hi=-65.0,
+    cuff_s0=-264.0,
+    cuff_z_min=60.5,
 )
 
 
-def deform_slider(vs, _vertices):
-    # Blend the trimmed fork protector into its new cuff and relieve the
-    # inner face around the rotor. Work in the front axle coordinate frame.
-    center = np.array([*front, 0])
-    q = scan.points[vs] - center
-    dx_v, dy_v, dz_v = q.T
-    u, t = (dx_v - 39 - 0.505 * dy_v) / 1.12, (dy_v + 0.505 * (dx_v - 39)) / 1.12
-    wt = np.where((dz_v > 0) & (u < 51), np.clip((89 - t) / 21, 0, 1), 0)
-    change = wt * np.clip(1 - 26 / np.maximum(0.01, np.hypot(u, dz_v - 79)), 0, 1)
-    dx_v -= u * change / 1.12
-    dy_v += 0.505 * u * change / 1.12
-    dz_v += (79 - dz_v) * change
-    dz_v += np.where(
-        dz_v > 0, np.maximum(66 - dz_v, 0) * np.clip((156 - np.hypot(dx_v, dy_v)) / 26, 0, 1), 0
-    )
-    return np.rint((q + center - scan.origin) / scan.scale).astype("<u2")
+def prepare_scene(scene):
+    seals = scene.objects["ForkSeals"]
+    seals.parent = scene.objects["Headstock"]
+    seals.matrix_parent_inverse = seals.parent.matrix_world.inverted()
 
 
 def build(out_path=assets / "rigged/fantic_xxf_450.glb"):
     packer = RigPacker(scan)
-    for name in [
-        "Frame",
-        "Steering",
-        "Slider",
-        "Swingarm",
-        "FrontTyre",
-        "RearTyre",
-        "FrontRim",
-        "RearRim",
-    ]:
+    print("Fork fit", build_fork(scan, parts, packer, fantic_wheels, fantic_fork, fh.FANTIC_PALETTE))
+    for name in ["Frame", "Steering", "Swingarm"]:
         packer.scan_piece(
             name,
             parts[name],
             material_override=wheels.armFinish if name == "Swingarm" else None,
-            deform=deform_slider if name == "Slider" else None,
         )
-    for prefix, center in [("Front", front), ("Rear", rear)]:
-        for part, materials in wheels.wheel_parts(prefix):
-            packer.hardware(part, materials, [center[0] * 0.001, center[1] * 0.001 - 0.55, 0])
+    rubber_id = rubber(packer)
+    for prefix, center, bead, target, half, bore in [
+        ("Front", front, 243, 302.0, 34.0, 220),
+        ("Rear", rear, 215, 296.0, 40.5, 191),
+    ]:
+        origin = [center[0] * 0.001, center[1] * 0.001 - 0.55, 0]
+        resample_tyre(packer, prefix, center, rubber_id, bead, target, half)
+        packer.hardware(*fh.rim(prefix, bead, bore, half, fh.FANTIC_PALETTE), origin)
+        for part, materials in wheels.wheel_parts(prefix, fantic_wheels):
+            if part.name.startswith("FrontGuardCuff"):
+                continue
+            packer.hardware(*fh.finish(part, materials, fh.FANTIC_PALETTE), origin)
         packer.lathe(
             prefix + "Spindle",
             [*center, 0],
             [(13, -89), (13, 89), (1, 89), (1, -89)],
             wheels.steel,
         )
-    packer.hardware(*wheels.chain_link(), [0, 0, 0])
-    for side, z_pos in [("Left", 74), ("Right", -78)]:
-        packer.lathe(
-            side + "Stanchion",
-            [-469, 555, z_pos],
-            [(19, -75), (19, 42), (15, 42), (15, -75)],
-            wheels.steel,
-            32,
-            0.505,
-        )
+    packer.hardware(*fh.finish_gold_chain(*wheels.chain_link()), [0, 0, 0])
     return packer.write(out_path)
 
 
 if __name__ == "__main__":
     assembly(
         build(),
-        root / "artifacts/fantic/game/Fantic-XXF450-V2.blend",
+        root / "artifacts/fleet/Fantic-XXF450-V3.blend",
         root,
         (-330, 860),
         front,
         (195, 413),
         rear,
-        fork_slope=0.505,
+        fork_slope=fork_slope,
+        stanchions_on_slider=True,
+        prepare_scene=prepare_scene,
     )

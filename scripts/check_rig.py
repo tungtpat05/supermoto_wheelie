@@ -66,3 +66,36 @@ def verify_scene(label="Bike", rear_track_r=109.5 * 8 / 9):
                         overlaps[key] = overlaps.get(key, 0) + 1
             assert not overlaps, (moving, overlaps)
     print(f"PASS {label}: Wave discs, sprocket, spokes and rotating clearances")
+
+
+def verify_fork_travel(label="Bike", fork_slope=0.505, travels=(-25, -15, -5, 0, 10, 20, 30, 40, 50, 60, 64)):
+    """Verify ForkSeals parenting and zero overlap across full fork travel."""
+    from mathutils import Vector
+
+    objects = bpy.context.scene.objects
+    assert objects["ForkSeals"].parent == objects["Headstock"], (label, "ForkSeals parent")
+    for name in ["Slider", "FrontGuardCuff", "LeftStanchion", "RightStanchion"]:
+        assert objects[name].parent == objects["Fork"], (label, name, "parent")
+
+    def tree(name, transform):
+        obj = objects[name]
+        m = transform @ obj.matrix_world
+        return BVHTree.FromPolygons(
+            [m @ v.co for v in obj.data.vertices],
+            [p.vertices[:] for p in obj.data.polygons],
+            all_triangles=True,
+        )
+
+    fixed = {name: tree(name, Matrix.Identity(4)) for name in ["ForkSeals", "Steering"]}
+    axis = Vector((fork_slope, 0, 1)).normalized()
+    for travel_mm in travels:
+        translation = Matrix.Translation(axis * (travel_mm / 1000))
+        moving = ["Slider", "FrontGuardCuff", "LeftStanchion", "RightStanchion"]
+        if travel_mm in (-25, 0, 64):
+            moving.append("FrontTyre")
+        for name in moving:
+            component = tree(name, translation)
+            for carrier, other in fixed.items():
+                hits = component.overlap(other)
+                assert not hits, (label, name, carrier, travel_mm, len(hits))
+    print(f"PASS {label}: Fork travel, seals, stanchions, guard cuff and steering clearance")

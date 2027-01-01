@@ -5,16 +5,16 @@ preserve quantized attributes and WebP maps, and attach shared V2 CNC running ge
 """
 
 from pathlib import Path
-import os
 import sys
-import tempfile
-import bpy
 import numpy as np
 
 root = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "scripts"))
 import bike_wheels as wheels
+import fleet_hardware as fh
+from fleet_fork import ForkSpec, build_fork
+from fleet_tyres import resample_tyre, rubber
 from rig_common import GlbScan, RigPacker, assembly
 
 assets = root / "src/assets/glbmodel"
@@ -212,132 +212,49 @@ parts["RearTyre"] &= ~(
     | ((x < 495) & (rr <= 278) & ((z > 50.0) | (z < -48.0)))
     | ((x > 355) & (x < 495) & (y < 340) & (z > 30) & (abs(y - (320.0 - 0.34 * (x - 230))) < 28))
 )
-# CNC Swingarm beam (RearAxle) starts at 652 - 350 = 302; retain pivot scan yoke inside x < 312
-parts["Swingarm"] &= x < 312
+# Remove all residual stock swingarm beams from Frame on both sides, preserving
+# blue frame pivot ears (x <= 258), outer silver footpeg stays (|z| >= 95), and upper chain guide.
+frame_arm_right = (
+    (x > 258)
+    & (x < 560)
+    & (y > 200)
+    & (y < 432 - 0.08 * np.maximum(0.0, x - 340.0))
+    & (z > -94.5)
+    & (z < -40.0)
+)
+frame_arm_left = (
+    (x > 258)
+    & (x < 560)
+    & (y > 200)
+    & (y < 412 - 0.08 * np.maximum(0.0, x - 260.0))
+    & (z > 50.0)
+    & (z < 94.5)
+)
+parts["Frame"] &= ~(frame_arm_right | frame_arm_left)
+# Remove residual stock fork-guard scrap fragments on Frame near the lower right fork leg.
+parts["Frame"] &= ~(
+    (x > -640) & (x < -410) & (y > 420) & (y < 640) & (z < -58.0) & (z > -135.0)
+)
+# Replace scan Swingarm stub completely with continuous CNC arm pivot-to-axle (zero overlap).
+parts["Swingarm"][:] = False
 dx, dy = x - front[0], y - front[1]
 parts["Slider"] &= (fork < np.where(t_seal > -32, -8, 16)) & (t_seal < -3) & np.where(
     z > 0, dy + fork_slope * (dx - 23.8) > 54, dy > 32
 )
 
 
-def clean_wheel_uvs(sc):
-    """Replace swingarm/chain metal & orange glare on occluded wheel regions using clean scan samples."""
-    def decode_img(idx):
-        im = sc.gltf["images"][idx]
-        bv = sc.gltf["bufferViews"][im["bufferView"]]
-        s = bv.get("byteOffset", 0)
-        raw = bytes(sc.binary[s : s + bv["byteLength"]])
-        fd, tmp = tempfile.mkstemp(suffix=".webp")
-        os.close(fd)
-        try:
-            with open(tmp, "wb") as f:
-                f.write(raw)
-            bi = bpy.data.images.load(tmp)
-            w, h = bi.size
-            arr = np.array(bi.pixels[:], dtype=np.float32).reshape(h, w, 4)
-            bpy.data.images.remove(bi)
-            return arr
-        finally:
-            os.remove(tmp)
-
-    px0 = decode_img(0)
-    px1 = decode_img(1)
-    xf = sc.gltf["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["extensions"]["KHR_texture_transform"]
-    ox, oy = xf["offset"]
-    sx, sy = xf["scale"]
-    uv_n = sc.uv / 65535.0
-    u_t = (uv_n[:, 0] * sx + ox) % 1.0
-    v_t = 1.0 - ((uv_n[:, 1] * sy + oy) % 1.0)
-    vrgb = px0[np.clip((v_t * (px0.shape[0] - 1)).astype(np.int32), 0, px0.shape[0] - 1),
-               np.clip((u_t * (px0.shape[1] - 1)).astype(np.int32), 0, px0.shape[1] - 1), :3]
-    vmetal = px1[np.clip((v_t * (px1.shape[0] - 1)).astype(np.int32), 0, px1.shape[0] - 1),
-                 np.clip((u_t * (px1.shape[1] - 1)).astype(np.int32), 0, px1.shape[1] - 1), 2]
-
-    sc.uv = sc.uv.copy()
-    sc.faces = sc.faces.copy()
-    vp = sc.points
-    vx, vy, vz = vp.T
-    vr_r = np.hypot(vx - rear[0], vy - rear[1])
-    vr_f = np.hypot(vx - front[0], vy - front[1])
-
-    def detach_clean(face_idx, clean_uv):
-        if not len(face_idx):
-            return
-        old_f = sc.faces[face_idx]
-        uniq_v, inv = np.unique(old_f, return_inverse=True)
-        base = len(sc.points)
-        sc.points = np.vstack([sc.points, sc.points[uniq_v]])
-        sc.pos = np.vstack([sc.pos, sc.pos[uniq_v]])
-        sc.norm = np.vstack([sc.norm, sc.norm[uniq_v]])
-        sc.uv = np.vstack([sc.uv, np.tile(clean_uv, (len(uniq_v), 1)).astype(sc.uv.dtype)])
-        if sc.tang is not None:
-            sc.tang = np.vstack([sc.tang, sc.tang[uniq_v]])
-        sc.faces[face_idx] = (base + inv).reshape(-1, 3)
-
-    # Clean matte rubber sample from open-air back of rear tyre sidewall
-    m_blk = (vx > 750) & (vr_r > 225) & (vr_r < 255) & (vz < -28) & (vrgb.mean(1) > 0.07) & (vrgb.mean(1) < 0.115) & (vmetal < 0.02)
-    blk_uv = sc.uv[np.where(m_blk)[0][0]]
-    bad_v_rt = (vx < 515) & (vr_r > 211) & (
-        (vmetal > 0.05) | (vrgb.mean(1) > 0.21) | ((vrgb[:, 0] > 0.19) & (vrgb[:, 0] > vrgb[:, 2] * 1.45))
-    )
-    rt_idx = np.where(parts["RearTyre"])[0]
-    rt_f = sc.faces[rt_idx]
-    fc = vp[rt_f].mean(1)
-    cx, cy, cz = fc.T
-    strip_mask = (
-        (((cx > 350) & (cx < 462) & (cy > 250) & (cy < 332)) | ((cx > 405) & (cx < 485) & (cy > 385) & (cy < 452)))
-        & (cz < -20)
-    )
-    rt_bad_faces = rt_idx[bad_v_rt[rt_f].any(1) | strip_mask]
-    detach_clean(rt_bad_faces, blk_uv)
-
-    # Clean black rim sample on +z front rim away from orange spots
-    fr_vs = np.unique(sc.faces[parts["FrontRim"]])
-    m_rim_blk = fr_vs[(vr_f[fr_vs] > 235) & (vr_f[fr_vs] < 245) & (vz[fr_vs] > 20) & (vrgb[fr_vs].mean(1) > 0.07) & (vrgb[fr_vs].mean(1) < 0.16) & (vrgb[fr_vs, 0] <= vrgb[fr_vs, 2] * 1.3)]
-    rim_uv = sc.uv[m_rim_blk[0]]
-    bad_v_fr = (vr_f > 230) & (vr_f < 249) & (vrgb[:, 0] > 0.20) & (vrgb[:, 0] > vrgb[:, 2] * 1.4)
-    fr_idx = np.where(parts["FrontRim"])[0]
-    fr_bad_faces = fr_idx[bad_v_fr[sc.faces[fr_idx]].any(1)]
-    detach_clean(fr_bad_faces, rim_uv)
-
-    bad_v_rr = (vx < 515) & (vr_r > 188) & (vr_r < 213) & ((vmetal > 0.06) | (vrgb.mean(1) > 0.22))
-    rr_idx = np.where(parts["RearRim"])[0]
-    rr_bad_faces = rr_idx[bad_v_rr[sc.faces[rr_idx]].any(1)]
-    detach_clean(rr_bad_faces, rim_uv)
-    print(f"clean_wheel_uvs: detached {len(rt_bad_faces)} RearTyre, {len(fr_bad_faces)} FrontRim, {len(rr_bad_faces)} RearRim faces")
-
-
-clean_wheel_uvs(scan)
-
-
-def deform_slider(vs, _vertices):
-    center = np.array([*front, 0])
-    q = scan.points[vs] - center
-    dx_v, dy_v, dz_v = q.T
-    denom = np.hypot(1, fork_slope)
-    u = (dx_v - 23.8 - fork_slope * dy_v) / denom
-    t = (dy_v + fork_slope * (dx_v - 23.8)) / denom
-    wt = np.where((dz_v > 0) & (u < 52), np.clip((89 - t) / 21, 0, 1), 0)
-    change = wt * np.clip(1 - 26 / np.maximum(0.01, np.hypot(u, dz_v - 90.3)), 0, 1)
-    dx_v -= u * change / denom
-    dy_v += fork_slope * u * change / denom
-    dz_v += (90.3 - dz_v) * change
-    dz_v += np.where(
-        dz_v > 0, np.maximum(66.5 - dz_v, 0) * np.clip((156 - np.hypot(dx_v, dy_v)) / 26, 0, 1), 0
-    )
-    return np.rint((q + center - scan.origin) / scan.scale).astype("<u2")
-
-
 def noname1_swingarm_section(pos_x, sign):
-    t = min(1.0, max(0.0, (-pos_x - 140) / 210))
+    t = min(1.0, max(0.0, (-pos_x - 140) / 282.0))
     outer = 96.0 - 4.0 * t * t * (2 - t)
-    inner = max(66, outer - 29)
-    if pos_x < -150:
-        top, bottom = 108.0 - 0.24 * (pos_x + 150), -8.0 - 0.22 * (pos_x + 150)
-    else:
-        top, bottom = 30.0 - 0.52 * pos_x, -20.0 - 0.08 * pos_x
+    inner = max(68.0, outer - 24.0)
+    # Continuous slim tapered black arm from rear axle (pos_x=0) to pivot (pos_x=-422, y_rel=+90.4).
+    s = min(1.0, max(0.0, -pos_x / 422.0))
+    yc = 90.4 * s
+    half_h = 22.0 + 5.0 * s
+    top = yc + half_h
+    bottom = yc - half_h
     if pos_x > 20:
-        top, bottom = {21: (22, -23), 26: (19, -20), 30: (16, -17), 32: (12, -13)}[pos_x]
+        top, bottom = {21: (20, -18), 26: (17, -15), 30: (14, -13), 32: (11, -10)}[pos_x]
     return top, bottom, outer, inner
 
 
@@ -363,31 +280,76 @@ noname1_wheels = wheels.WheelSpec(
     front_hose_clip1=((73, 85, 87), (70, 105, 88)),
     rear_hose_pts=((-147, 42, -74), (-245, 70, -74)),
     swingarm_section=noname1_swingarm_section,
+    swingarm_xs=(-422, -400, -375, -350, *range(-325, -149, 25), -140, -112, -80, -56, -22, 14, 21, 26, 30, 32),
     swingarm_mat=wheels.blackGuard,
 )
+
+NONAME1_UPPER_BLUE = wheels.mat("Fork upper tube rally blue", (0.149, 0.290, 0.412), 0.72, 0.28)
+
+noname1_fork = ForkSpec(
+    front=front,
+    fork_slope=fork_slope,
+    u_seal=26.0,
+    s_seal=235.7,
+    s_guard=-44.0,
+    z_left=89.5,
+    z_right=-89.5,
+    u_left=0.0,
+    u_right=0.0,
+    r_out=24.0,
+    r_in=16.0,
+    s_bot=-198.0,
+    s_top=40.0,
+    guard_s_lo=-175.0,
+    guard_s_hi=-56.0,
+    cuff_s0=-192.0,
+    cuff_z_min=66.5,
+    hollow_bore=True,
+    strip_upper_s_top=326.0,
+    strip_upper_u_max=34.0,
+    strip_frame_upper=True,
+    upper_tube_mat=NONAME1_UPPER_BLUE,
+    upper_tube_s_bot=26.0,
+    upper_tube_s_top=340.0,
+    upper_tube_r_out=25.5,
+    seal_ring_mat=fh.ORANGE_ACCENT,
+    solid_guard_mat=wheels.blackGuard,
+)
+
+
+def prepare_scene(scene):
+    seals = scene.objects["ForkSeals"]
+    seals.parent = scene.objects["Headstock"]
+    seals.matrix_parent_inverse = seals.parent.matrix_world.inverted()
+
+
+def _pivot_yoke():
+    """Clean CNC black pivot barrel/yoke sitting at the swingarm pivot (230, 385)."""
+    b = wheels.Batch()
+    b.rod((230, 385, -93.5), (230, 385, 93.5), 14.5, wheels.blackGuard, 32, 1.0, 0.05)
+    b.rod((230, 385, -95.0), (230, 385, -91.5), 11.0, fh.SILVER_CNC, 24, 0.5, 0.05)
+    b.rod((230, 385, 91.5), (230, 385, 95.0), 11.0, fh.SILVER_CNC, 24, 0.5, 0.05)
+    return b.make("Swingarm")
 
 
 def build(out_path=assets / "rigged/noname_1.glb"):
     packer = RigPacker(scan)
-    for name in [
-        "Frame",
-        "Steering",
-        "Slider",
-        "Swingarm",
-        "FrontTyre",
-        "RearTyre",
-        "FrontRim",
-        "RearRim",
+    print("Fork fit", build_fork(scan, parts, packer, noname1_wheels, noname1_fork, fh.NONAME1_PALETTE))
+    for name in ["Frame", "Steering"]:
+        packer.scan_piece(name, parts[name])
+    packer.hardware(*fh.finish(*_pivot_yoke(), fh.NONAME1_PALETTE), [0.0, -0.55, 0.0])
+    rubber_id = rubber(packer)
+    for prefix, center, bead, target, half, bore in [
+        ("Front", front, 248, 316.6, 36.0, 225),
+        ("Rear", rear, 211, 295.7, 40.0, 189),
     ]:
-        packer.scan_piece(
-            name,
-            parts[name],
-            material_override=wheels.blackGuard if name == "Swingarm" else None,
-            deform=deform_slider if name == "Slider" else None,
-        )
-    for prefix, center in [("Front", front), ("Rear", rear)]:
+        origin = [center[0] * 0.001, center[1] * 0.001 - 0.55, 0]
+        resample_tyre(packer, prefix, center, rubber_id, bead, target, half, ray_max=82.0)
+        packer.hardware(*fh.rim(prefix, bead, bore, half, fh.NONAME1_PALETTE), origin)
         for part, materials in wheels.wheel_parts(prefix, noname1_wheels):
-            packer.hardware(part, materials, [center[0] * 0.001, center[1] * 0.001 - 0.55, 0])
+            if part.name.startswith("FrontGuardCuff"):
+                continue
+            packer.hardware(*fh.finish(part, materials, fh.NONAME1_PALETTE), origin)
         half_w = 96 if prefix == "Front" else 82
         packer.lathe(
             prefix + "Spindle",
@@ -396,22 +358,13 @@ def build(out_path=assets / "rigged/noname_1.glb"):
             wheels.steel,
         )
     packer.hardware(*wheels.chain_link(), [0, 0, 0])
-    for side, z_pos in [("Left", 88.5), ("Right", -90.0)]:
-        packer.lathe(
-            side + "Stanchion",
-            [-559.0, 450, z_pos],
-            [(16.5, -170), (16.5, 125), (13.0, 125), (13.0, -170)],
-            wheels.steel,
-            32,
-            fork_slope,
-        )
     return packer.write(out_path)
 
 
 if __name__ == "__main__":
     assembly(
         build(),
-        root / "artifacts/ktm/game/NONAME1-V2.blend",
+        root / "artifacts/fleet/NONAME1-V3.blend",
         root,
         (-336, 860),
         front,
@@ -420,4 +373,5 @@ if __name__ == "__main__":
         fork_slope=fork_slope,
         chain_x_m=0.056,
         stanchions_on_slider=True,
+        prepare_scene=prepare_scene,
     )

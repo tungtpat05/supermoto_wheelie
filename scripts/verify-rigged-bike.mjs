@@ -62,12 +62,32 @@ export async function verifyRiggedBike(
       bike.updateMatrixWorld(true);
     };
     update(0);
+    assert.equal(find('ForkSeals').parent, rig.front.parent.parent);
+    assert.equal(find('Slider').parent, rig.front.parent);
+    if (bikeId !== PINK_ID) {
+      assert.ok(find('Slider').material.map, label + ' fork guard map');
+      for (const part of ['Rim', 'Spokes', 'Hub', 'Disc', 'Track', 'Caliper', 'Adjuster', 'Sprocket', 'SprocketHardware']) {
+        for (const side of ['Front', 'Rear']) {
+          const obj = find(side + part);
+          if (!obj) continue;
+          const colors = obj.geometry.attributes.color;
+          if (colors) {
+            for (let i = 0; i < colors.count; i++) {
+              const r = colors.getX(i), g = colors.getY(i), b = colors.getZ(i);
+              assert.ok(!(r > .35 && b > .22 && g < Math.min(r, b) * .75), `${label} ${side}${part} pink vertex color (${r},${g},${b})`);
+            }
+          }
+          const c = obj.material.color;
+          if (c) {
+            assert.ok(!(c.r > .35 && c.b > .22 && c.g < Math.min(c.r, c.b) * .75), `${label} ${side}${part} pink material color`);
+          }
+        }
+      }
+    }
     if (bikeId === PINK_ID) {
       verifyPinkTyre(find('FrontTyre'), .2979);
       verifyPinkTyre(find('RearTyre'), .2793);
       assert.ok(find('Swingarm').material.map && find('Slider').material.map);
-      assert.equal(find('ForkSeals').parent,rig.front.parent.parent);
-      assert.equal(find('Slider').parent,rig.front.parent);
       const camera = new T.PerspectiveCamera();
       for (const name of ['Steering','Frame']) {
         const lod = find(name+'LOD');

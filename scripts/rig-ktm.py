@@ -12,6 +12,9 @@ root = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "scripts"))
 import bike_wheels as wheels
+import fleet_hardware as fh
+from fleet_fork import ForkSpec, build_fork
+from fleet_tyres import resample_tyre, rubber
 from rig_common import GlbScan, RigPacker, assembly
 
 assets = root / "src/assets/glbmodel"
@@ -62,8 +65,6 @@ split(
 split("FrontAxle", ((rf < 72) & (width > 34)) | ((y < 335) & (x > -725) & (x < -535) & (width > 34)))
 fork = x + 446.1 - fork_slope * (y - 600)
 t_seal = (y - 541) + fork_slope * (x + 476.6)
-# Consume the entire lower fork/inner-stanchion region before Frame so no stray
-# fragments remain stationary; trim Slider back to the orange guard afterwards.
 slider = ((t_seal < 0) | ((t_seal < 25) & (fork < -32.5))) & (y > 235) & (x < -410) & (width > 34)
 split("Slider", slider & (abs(fork) < 76))
 split(
@@ -75,33 +76,14 @@ split(
     | ((y > 765) & (x < fork_slope * (y - 600) - 365) & (width < 105))
     | (y > 935),
 )
+split("WheelInteriorDiscard", ((rf < 214) | (rr < 188)) & (width < 52))
 split("Frame", free)
 
-parts["RearRim"] &= (rr > 186) | (width > 19)
-parts["FrontRim"] &= (rf > 212) | (width > 19)
 parts["Swingarm"] &= (x < 312) & (y > 323)
 dx, dy = x - front[0], y - front[1]
 parts["Slider"] &= (fork < 0) & np.where(z > 0, dy + fork_slope * (dx - 41) > 62, dy > 28)
 
-
-def deform_slider(vs, _vertices):
-    # Blend the trimmed orange fork protector into its new cuff and relieve the
-    # inner face around the front brake rotor.
-    center = np.array([*front, 0])
-    q = scan.points[vs] - center
-    dx_v, dy_v, dz_v = q.T
-    denom = np.hypot(1, fork_slope)
-    u = (dx_v - 41 - fork_slope * dy_v) / denom
-    t = (dy_v + fork_slope * (dx_v - 41)) / denom
-    wt = np.where((dz_v > 0) & (u < 52), np.clip((89 - t) / 21, 0, 1), 0)
-    change = wt * np.clip(1 - 26 / np.maximum(0.01, np.hypot(u, dz_v - 87.4)), 0, 1)
-    dx_v -= u * change / denom
-    dy_v += fork_slope * u * change / denom
-    dz_v += (87.4 - dz_v) * change
-    dz_v += np.where(
-        dz_v > 0, np.maximum(68 - dz_v, 0) * np.clip((156 - np.hypot(dx_v, dy_v)) / 26, 0, 1), 0
-    )
-    return np.rint((q + center - scan.origin) / scan.scale).astype("<u2")
+ktm_dark_arm = fh.AXLE_GRAPHITE_DARK
 
 
 def ktm_swingarm_section(pos_x, sign):
@@ -137,30 +119,55 @@ ktm_wheels = wheels.WheelSpec(
     front_hose_clip1=((85, 85, 84), (82, 105, 85)),
     rear_hose_pts=((-147, 46, -78), (-245, 76, -78)),
     swingarm_section=ktm_swingarm_section,
+    swingarm_mat=ktm_dark_arm,
 )
+
+ktm_fork = ForkSpec(
+    front=front,
+    fork_slope=fork_slope,
+    u_seal=36.3,
+    s_seal=316.5,
+    s_guard=-52.0,
+    z_left=80.1,
+    z_right=-80.9,
+    r_out=25.0,
+    r_in=18.5,
+    s_bot=-278.0,
+    s_top=36.0,
+    guard_s_lo=-238.0,
+    guard_s_hi=-65.0,
+    cuff_s0=-272.0,
+    cuff_z_min=68.0,
+)
+
+
+def prepare_scene(scene):
+    seals = scene.objects["ForkSeals"]
+    seals.parent = scene.objects["Headstock"]
+    seals.matrix_parent_inverse = seals.parent.matrix_world.inverted()
 
 
 def build(out_path=assets / "rigged/ktm_exc_450.glb"):
     packer = RigPacker(scan)
-    for name in [
-        "Frame",
-        "Steering",
-        "Slider",
-        "Swingarm",
-        "FrontTyre",
-        "RearTyre",
-        "FrontRim",
-        "RearRim",
-    ]:
+    print("Fork fit", build_fork(scan, parts, packer, ktm_wheels, ktm_fork, fh.KTM_PALETTE))
+    for name in ["Frame", "Steering", "Swingarm"]:
         packer.scan_piece(
             name,
             parts[name],
-            material_override=wheels.armFinish if name == "Swingarm" else None,
-            deform=deform_slider if name == "Slider" else None,
+            material_override=ktm_dark_arm if name == "Swingarm" else None,
         )
-    for prefix, center in [("Front", front), ("Rear", rear)]:
+    rubber_id = rubber(packer)
+    for prefix, center, bead, target, half, bore in [
+        ("Front", front, 237, 291.5, 30.5, 210),
+        ("Rear", rear, 206, 284.5, 46.5, 183),
+    ]:
+        origin = [center[0] * 0.001, center[1] * 0.001 - 0.55, 0]
+        resample_tyre(packer, prefix, center, rubber_id, bead, target, half)
+        packer.hardware(*fh.rim(prefix, bead, bore, half, fh.KTM_PALETTE), origin)
         for part, materials in wheels.wheel_parts(prefix, ktm_wheels):
-            packer.hardware(part, materials, [center[0] * 0.001, center[1] * 0.001 - 0.55, 0])
+            if part.name.startswith("FrontGuardCuff"):
+                continue
+            packer.hardware(*fh.finish(part, materials, fh.KTM_PALETTE), origin)
         half_w = 96 if prefix == "Front" else 92
         packer.lathe(
             prefix + "Spindle",
@@ -169,22 +176,13 @@ def build(out_path=assets / "rigged/ktm_exc_450.glb"):
             wheels.steel,
         )
     packer.hardware(*wheels.chain_link(), [0, 0, 0])
-    for side, z_pos in [("Left", 87.4), ("Right", -87.4)]:
-        packer.lathe(
-            side + "Stanchion",
-            [-510.7, 475, z_pos],
-            [(18.5, -175), (18.5, 180), (14.5, 180), (14.5, -175)],
-            wheels.steel,
-            32,
-            fork_slope,
-        )
     return packer.write(out_path)
 
 
 if __name__ == "__main__":
     assembly(
         build(),
-        root / "artifacts/ktm/game/KTM-EXC450-V2.blend",
+        root / "artifacts/fleet/KTM-EXC450-V3.blend",
         root,
         (-290, 860),
         front,
@@ -192,4 +190,5 @@ if __name__ == "__main__":
         rear,
         fork_slope=fork_slope,
         stanchions_on_slider=True,
+        prepare_scene=prepare_scene,
     )

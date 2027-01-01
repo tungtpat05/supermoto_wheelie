@@ -12,6 +12,9 @@ root = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "scripts"))
 import bike_wheels as wheels
+import fleet_hardware as fh
+from fleet_fork import ForkSpec, build_fork
+from fleet_tyres import resample_tyre, rubber
 from rig_common import GlbScan, RigPacker, assembly
 
 assets = root / "src/assets/glbmodel"
@@ -86,14 +89,6 @@ split(
 split("WheelInteriorDiscard", ((rf < 228) | (rr < 204)) & (width < 56))
 split("Frame", free)
 
-parts["RearRim"] &= (rr > 205) | ((rr > 200) & (width > 19) & (width < 34))
-parts["FrontRim"] &= (rf > 228) | ((rf > 224) & (width > 19) & (width < 34))
-# Discard mudflap & chain-guide bleed from RearTyre so zero non-tyre fragments spin with wheel.
-parts["RearTyre"] &= ~(
-    ((x < 405) & (y > 348) & (rr > 304))
-    | ((x < 435) & (y > 315) & (y < 460) & (width > 50))
-    | ((x > 375) & (x < 495) & (abs(y - (-0.3351 * x + 378.5)) < 18) & (z > 44) & (z < 84))
-)
 parts["Swingarm"] &= x < 306
 dx, dy = x - front[0], y - front[1]
 parts["Slider"] &= (fork < -19.8) & (t_seal < -16) & np.where(
@@ -101,34 +96,16 @@ parts["Slider"] &= (fork < -19.8) & (t_seal < -16) & np.where(
 )
 
 
-def deform_slider(vs, _vertices):
-    center = np.array([*front, 0])
-    q = scan.points[vs] - center
-    dx_v, dy_v, dz_v = q.T
-    denom = np.hypot(1, fork_slope)
-    u = (dx_v - 40.1 - fork_slope * dy_v) / denom
-    t = (dy_v + fork_slope * (dx_v - 40.1)) / denom
-    wt = np.where((dz_v > 0) & (u < 52), np.clip((89 - t) / 21, 0, 1), 0)
-    change = wt * np.clip(1 - 26 / np.maximum(0.01, np.hypot(u, dz_v - 88.5)), 0, 1)
-    dx_v -= u * change / denom
-    dy_v += fork_slope * u * change / denom
-    dz_v += (88.5 - dz_v) * change
-    dz_v += np.where(
-        dz_v > 0, np.maximum(66 - dz_v, 0) * np.clip((156 - np.hypot(dx_v, dy_v)) / 26, 0, 1), 0
-    )
-    return np.rint((q + center - scan.origin) / scan.scale).astype("<u2")
-
-
 def noname2_swingarm_section(pos_x, sign):
     t = min(1.0, max(0.0, (-pos_x - 140) / 210))
     outer = 107.0 - 13.0 * t * t * (2 - t)
-    inner = max(64 if sign > 0 else 58, outer - 29)
-    if pos_x < -150:
-        top, bottom = 105.0 - 0.175 * (pos_x + 150), 1.0 - 0.24 * (pos_x + 150)
-    else:
-        top, bottom = 30.0 - 0.50 * pos_x, -20.0 - 0.14 * pos_x
+    inner = max(66 if sign > 0 else 60, outer - 26)
+    # Sleek tapered hydroformed profile matching original alu swingarm (~46 mm axle -> ~62 mm pivot).
+    s = min(1.0, max(0.0, -pos_x / 350.0))
+    top = 26.0 + 90.0 * s
+    bottom = -20.0 + 74.0 * s
     if pos_x > 20:
-        top, bottom = {21: (22, -23), 26: (19, -20), 30: (16, -17), 32: (12, -13)}[pos_x]
+        top, bottom = {21: (21, -19), 26: (18, -16), 30: (15, -13), 32: (11, -10)}[pos_x]
     return top, bottom, outer, inner
 
 
@@ -151,30 +128,55 @@ noname2_wheels = wheels.WheelSpec(
     front_hose_clip1=((92, 85, 85), (89, 105, 86)),
     rear_hose_pts=((-147, 46, -80), (-245, 76, -80)),
     swingarm_section=noname2_swingarm_section,
+    swingarm_mat=fh.AXLE_METAL_SILVER,
 )
+
+noname2_fork = ForkSpec(
+    front=front,
+    fork_slope=fork_slope,
+    u_seal=38.5,
+    s_seal=314.6,
+    s_guard=-52.0,
+    z_left=81.3,
+    z_right=-80.3,
+    r_out=27.0,
+    r_in=19.0,
+    s_bot=-276.0,
+    s_top=36.0,
+    guard_s_lo=-235.0,
+    guard_s_hi=-65.0,
+    cuff_s0=-270.0,
+    cuff_z_min=66.0,
+)
+
+
+def prepare_scene(scene):
+    seals = scene.objects["ForkSeals"]
+    seals.parent = scene.objects["Headstock"]
+    seals.matrix_parent_inverse = seals.parent.matrix_world.inverted()
 
 
 def build(out_path=assets / "rigged/noname_2.glb"):
     packer = RigPacker(scan)
-    for name in [
-        "Frame",
-        "Steering",
-        "Slider",
-        "Swingarm",
-        "FrontTyre",
-        "RearTyre",
-        "FrontRim",
-        "RearRim",
-    ]:
+    print("Fork fit", build_fork(scan, parts, packer, noname2_wheels, noname2_fork, fh.NONAME2_PALETTE))
+    for name in ["Frame", "Steering", "Swingarm"]:
         packer.scan_piece(
             name,
             parts[name],
-            material_override=wheels.armFinish if name == "Swingarm" else None,
-            deform=deform_slider if name == "Slider" else None,
+            material_override=fh.AXLE_METAL_SILVER if name == "Swingarm" else None,
         )
-    for prefix, center in [("Front", front), ("Rear", rear)]:
+    rubber_id = rubber(packer)
+    for prefix, center, bead, target, half, bore in [
+        ("Front", front, 247, 317.3, 35.5, 224),
+        ("Rear", rear, 220, 306.6, 36.0, 201),
+    ]:
+        origin = [center[0] * 0.001, center[1] * 0.001 - 0.55, 0]
+        resample_tyre(packer, prefix, center, rubber_id, bead, target, half, ray_max=82.0)
+        packer.hardware(*fh.rim(prefix, bead, bore, half, fh.NONAME2_PALETTE), origin)
         for part, materials in wheels.wheel_parts(prefix, noname2_wheels):
-            packer.hardware(part, materials, [center[0] * 0.001, center[1] * 0.001 - 0.55, 0])
+            if part.name.startswith("FrontGuardCuff"):
+                continue
+            packer.hardware(*fh.finish(part, materials, fh.NONAME2_PALETTE), origin)
         half_w = 96 if prefix == "Front" else 88
         packer.lathe(
             prefix + "Spindle",
@@ -183,22 +185,13 @@ def build(out_path=assets / "rigged/noname_2.glb"):
             wheels.steel,
         )
     packer.hardware(*wheels.chain_link(), [0, 0, 0])
-    for side, z_pos in [("Left", 88.5), ("Right", -88.5)]:
-        packer.lathe(
-            side + "Stanchion",
-            [-521.4, 455, z_pos],
-            [(19.5, -180), (19.5, 180), (15.5, 180), (15.5, -180)],
-            wheels.steel,
-            32,
-            fork_slope,
-        )
     return packer.write(out_path)
 
 
 if __name__ == "__main__":
     assembly(
         build(),
-        root / "artifacts/ktm/game/NONAME2-V2.blend",
+        root / "artifacts/fleet/NONAME2-V3.blend",
         root,
         (-343, 850),
         front,
@@ -206,4 +199,5 @@ if __name__ == "__main__":
         rear,
         fork_slope=fork_slope,
         stanchions_on_slider=True,
+        prepare_scene=prepare_scene,
     )
