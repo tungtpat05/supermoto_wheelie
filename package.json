@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:offline": "node scripts/build-offline.mjs",
-    "test": "node scripts/verify-modes.mjs && node scripts/verify-yz125.mjs && node scripts/verify-fantic.mjs && node scripts/verify-ktm.mjs && node scripts/verify-wheelie-distance.mjs && node scripts/verify-crash.mjs && node scripts/verify-steppe.mjs && node scripts/verify-rider.mjs",
+    "test": "node scripts/verify-modes.mjs && node scripts/verify-yz125.mjs && node scripts/verify-fantic.mjs && node scripts/verify-ktm.mjs && node scripts/verify-ktm-f.mjs && node scripts/verify-wheelie-distance.mjs && node scripts/verify-crash.mjs && node scripts/verify-steppe.mjs && node scripts/verify-rider.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

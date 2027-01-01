@@ -1,27 +1,32 @@
 import * as T from 'three';
 import { DriveChain } from './DriveChain';
 import { getRiderConfig } from './Rider/RiderConfig';
-import { FANTIC_ID, KTM_ID, YZ_ID, wheelbase, type YZ125 } from './YZ125';
+import { FANTIC_ID, KTM_F_ID, KTM_ID, YZ_ID, wheelbase, type YZ125 } from './YZ125';
 import type { PhysicsEngine } from './PhysicsEngine';
 import type { StickRider } from './Rider/StickRider';
 
 const V = T.Vector3;
-const defaultRake = new V(0,1,-.505).normalize();
+const defaultRake = new V(0, 1, -.505).normalize();
 const rigDimensions = {
   [YZ_ID]: {
-    REAR: new V(0,.288,-.604), FRONT: new V(0,.292,.651),
-    PIVOT: new V(0,.406,-.164), STEM: new V(0,.86,.369),
+    REAR: new V(0, .288, -.604), FRONT: new V(0, .292, .651),
+    PIVOT: new V(0, .406, -.164), STEM: new V(0, .86, .369),
     RR: .289, RF: .301, armLength: .44, RAKE: defaultRake, v2: false, stanchionsOnSlider: false,
   },
   [FANTIC_ID]: {
-    REAR: new V(0,.2949,-.6527), FRONT: new V(0,.3029,.6494),
-    PIVOT: new V(0,.413,-.195), STEM: new V(0,.86,.33),
+    REAR: new V(0, .2949, -.6527), FRONT: new V(0, .3029, .6494),
+    PIVOT: new V(0, .413, -.195), STEM: new V(0, .86, .33),
     RR: .296, RF: .302, armLength: .4577, RAKE: defaultRake, v2: true, stanchionsOnSlider: false,
   },
   [KTM_ID]: {
-    REAR: new V(0,.2801,-.6505), FRONT: new V(0,.2765,.6542),
-    PIVOT: new V(0,.405,-.205), STEM: new V(0,.86,.29),
-    RR: .2845, RF: .2915, armLength: .4627, RAKE: new V(0,1,-.517).normalize(), v2: true, stanchionsOnSlider: true,
+    REAR: new V(0, .2801, -.6505), FRONT: new V(0, .2765, .6542),
+    PIVOT: new V(0, .405, -.205), STEM: new V(0, .86, .29),
+    RR: .2845, RF: .2915, armLength: .4627, RAKE: new V(0, 1, -.517).normalize(), v2: true, stanchionsOnSlider: true,
+  },
+  [KTM_F_ID]: {
+    REAR: new V(0, .2934, -.654), FRONT: new V(0, .2926, .6471),
+    PIVOT: new V(0, .412, -.210), STEM: new V(0, .86, .275),
+    RR: .2909, RF: .3052, armLength: .4596, RAKE: new V(0, 1, -.5551).normalize(), v2: true, stanchionsOnSlider: true,
   },
 };
 type RigDimensions = (typeof rigDimensions)[typeof YZ_ID];
@@ -53,7 +58,7 @@ export class YZRig {
   private rearOffset = new V();
   private frontOffset = new V();
   private rotation = new T.Quaternion();
-  private pose = new T.Euler(0,0,0,'YXZ');
+  private pose = new T.Euler(0, 0, 0, 'YXZ');
 
   constructor(root: T.Group, body: T.Group, bikeId = YZ_ID) {
     this.dimensions = rigDimensions[bikeId as keyof typeof rigDimensions] ?? rigDimensions[YZ_ID];
@@ -62,11 +67,11 @@ export class YZRig {
     const config = getRiderConfig(bikeId);
     this.barEnds = [new V(...config.leftHandlebar), new V(...config.rightHandlebar)];
     this.grips = this.barEnds.map(v => v.clone());
-    this.stem = pivot(root,body,'Steering',STEM);
-    this.slider = pivot(root,this.stem,'Slider',new V());
-    this.front = pivot(root,this.slider,'FrontTyre',FRONT.clone().sub(STEM));
-    this.arm = pivot(root,body,'Swingarm',PIVOT);
-    this.rear = pivot(root,this.arm,'RearTyre',REAR.clone().sub(PIVOT));
+    this.stem = pivot(root, body, 'Steering', STEM);
+    this.slider = pivot(root, this.stem, 'Slider', new V());
+    this.front = pivot(root, this.slider, 'FrontTyre', FRONT.clone().sub(STEM));
+    this.arm = pivot(root, body, 'Swingarm', PIVOT);
+    this.rear = pivot(root, this.arm, 'RearTyre', REAR.clone().sub(PIVOT));
     // A rotor is bolted to its hub. Brake hardware travels with the fork
     // or swingarm but never inherits the wheel's angular velocity.
     for (const [side, wheel, carrier] of [
@@ -76,8 +81,8 @@ export class YZRig {
       const fixed = ['Axle', 'Caliper'];
       if (side === 'Rear') rotating.push('Sprocket');
       if (v2) {
-        rotating.push('Track','Hub','Nipples','Channel');
-        fixed.push('Spindle','Bracket');
+        rotating.push('Track', 'Hub', 'Nipples', 'Channel');
+        fixed.push('Spindle', 'Bracket');
         if (side === 'Rear') rotating.push('SprocketHardware');
         fixed.push(side === 'Rear' ? 'Adjuster' : 'GuardCuff');
       } else {
@@ -91,7 +96,7 @@ export class YZRig {
     }
     if (v2) {
       const stanchionParent = this.dimensions.stanchionsOnSlider ? this.slider : this.stem;
-      for (const part of ['LeftStanchion','RightStanchion']) {
+      for (const part of ['LeftStanchion', 'RightStanchion']) {
         stanchionParent.attach(root.getObjectByName(part)!);
       }
       const link = root.getObjectByName('ChainLink');
@@ -114,27 +119,27 @@ export class YZRig {
     const { RR, RF, PIVOT, STEM, armLength, RAKE } = this.dimensions;
     const { speed, pitch, roll, positionX: x, positionZ: z, park } = physics;
     const yaw = yz.heading, sin = Math.sin(yaw), cos = Math.cos(yaw);
-    const rearHeight = park ? 0 : physics.heightAt(x,z);
-    const frontHeight = park ? 0 : physics.heightAt(x+sin*this.wheelbase,z+cos*this.wheelbase);
-    this.frontSpeed = pitch > 0 ? Math.max(0,this.frontSpeed - .92*dt) : speed;
-    this.front.rotation.x = (this.front.rotation.x + dt*this.frontSpeed/RF) % (Math.PI*2);
-    this.rear.rotation.x = (this.rear.rotation.x + dt*(speed+yz.rearSlip*7)/RR) % (Math.PI*2);
+    const rearHeight = park ? 0 : physics.heightAt(x, z);
+    const frontHeight = park ? 0 : physics.heightAt(x + sin * this.wheelbase, z + cos * this.wheelbase);
+    this.frontSpeed = pitch > 0 ? Math.max(0, this.frontSpeed - .92 * dt) : speed;
+    this.front.rotation.x = (this.front.rotation.x + dt * this.frontSpeed / RF) % (Math.PI * 2);
+    this.rear.rotation.x = (this.rear.rotation.x + dt * (speed + yz.rearSlip * 7) / RR) % (Math.PI * 2);
     this.chain?.update(this.rear.rotation.x);
-    this.stem.quaternion.setFromAxisAngle(RAKE, physics.steering * (.27 / (1 + speed*.19)));
+    this.stem.quaternion.setFromAxisAngle(RAKE, physics.steering * (.27 / (1 + speed * .19)));
     this.slider.position.copy(RAKE).multiplyScalar(yz.fork);
     this.arm.rotation.x = yz.shock / armLength;
     this.rearOffset.copy(this.rear.position).applyQuaternion(this.arm.quaternion).add(PIVOT);
     this.frontOffset.copy(this.front.position).add(this.slider.position)
       .applyQuaternion(this.stem.quaternion).add(STEM);
     const axleDelta = this.frontOffset.sub(this.rearOffset);
-    const rise = frontHeight - rearHeight + (RF-RR)*Math.cos(roll);
-    const axlePitch = Math.asin(T.MathUtils.clamp(rise / axleDelta.length(), -.3,.3))
-      - Math.atan2(axleDelta.y*Math.cos(roll) + axleDelta.x*Math.sin(roll),axleDelta.z);
-    this.rotation.setFromEuler(this.pose.set(-pitch-axlePitch,yaw,roll,'YXZ'));
+    const rise = frontHeight - rearHeight + (RF - RR) * Math.cos(roll);
+    const axlePitch = Math.asin(T.MathUtils.clamp(rise / axleDelta.length(), -.3, .3))
+      - Math.atan2(axleDelta.y * Math.cos(roll) + axleDelta.x * Math.sin(roll), axleDelta.z);
+    this.rotation.setFromEuler(this.pose.set(-pitch - axlePitch, yaw, roll, 'YXZ'));
     body.quaternion.copy(this.rotation);
-    bike.position.set(x, rearHeight + RR*Math.cos(roll), z)
+    bike.position.set(x, rearHeight + RR * Math.cos(roll), z)
       .sub(this.rearOffset.applyQuaternion(this.rotation));
-    this.grips.forEach((v,i) => v.copy(this.barEnds[i]).sub(STEM).applyQuaternion(this.stem.quaternion).add(STEM));
-    rider.ride(yz,pitch,roll,this.grips,speed,dt);
+    this.grips.forEach((v, i) => v.copy(this.barEnds[i]).sub(STEM).applyQuaternion(this.stem.quaternion).add(STEM));
+    rider.ride(yz, pitch, roll, this.grips, speed, dt);
   }
 }

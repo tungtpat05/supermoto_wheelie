@@ -20,9 +20,11 @@ export { GATES } from './Routes.ts';
 export const YZ_ID = 'yamaha_yz_125';
 export const FANTIC_ID = 'fantic_xxf_450';
 export const KTM_ID = 'ktm_exc_450';
-export const usesManualGearbox = (id: string) => id === YZ_ID || id === FANTIC_ID || id === KTM_ID;
+export const KTM_F_ID = 'ktm_exc_f_450';
+export const usesManualGearbox = (id: string) =>
+  id === YZ_ID || id === FANTIC_ID || id === KTM_ID || id === KTM_F_ID;
 export const wheelbase = (id: string) =>
-  id === FANTIC_ID ? 1.3021 : id === KTM_ID ? 1.3047 : 1.255;
+  id === FANTIC_ID ? 1.3021 : id === KTM_ID ? 1.3047 : id === KTM_F_ID ? 1.3011 : 1.255;
 export const LIMIT = 11900;
 export const IDLE = 1850;
 // Gameplay tuning for the compact scan. Road speed in m/s at the limiter.

@@ -1,5 +1,5 @@
 import { YZRig } from './YZRig';
-import { FANTIC_ID, KTM_ID, usesManualGearbox } from './YZ125';
+import { FANTIC_ID, KTM_F_ID, KTM_ID, usesManualGearbox } from './YZ125';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getBikeConfig } from './BikeConfigs';
@@ -121,6 +121,7 @@ export async function loadBikeModel(
   // Exhaust Tip & Exhaust smoke emitter
   const exhaustTip = bikeId === FANTIC_ID ? new THREE.Vector3(-.113,.768,-.666)
     : bikeId === KTM_ID ? new THREE.Vector3(-.098,.712,-.670)
+    : bikeId === KTM_F_ID ? new THREE.Vector3(-.089,.769,-.694)
     : rig ? new THREE.Vector3(-.108,.762,-.713) : new THREE.Vector3(0, 0.78, -0.98);
   const exhaustEmitter = new THREE.Group();
   exhaustEmitter.position.copy(exhaustTip);

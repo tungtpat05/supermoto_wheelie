@@ -57,7 +57,7 @@ export const RIDER_CONFIGS: Record<string, RiderBikeConfig> = {
   },
   ktm_exc_f_450: {
     seat: [0, 0.840, -0.18],
-    leftHandlebar: [0.310, 1.052, 0.220], rightHandlebar: [-0.310, 1.052, 0.220],
+    leftHandlebar: [0.305, 1.036, 0.173], rightHandlebar: [-0.305, 1.036, 0.173],
     leftFootPeg: [0.172, 0.355, -0.140], rightFootPeg: [-0.172, 0.355, -0.140],
   },
   pink_thunder_23: {
