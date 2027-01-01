@@ -81,16 +81,41 @@ def align_unsteer_level(sc):
     qu = qt.copy()
     p_20 = qt[vs_f] @ R20.T + sh20
     px, py, _ = p_20.T
-    # Match rally tower (-6 deg total), fender (-14.5 deg total), and handlebars (-28.3 deg total) seamlessly
-    w_fend = np.clip((-425 - px) / 45, 0, 1) * np.clip((760 - py) / 35, 0, 1) * np.clip((py - 560) / 40, 0, 1)
-    w_hl = np.clip((-395 - px) / 45, 0, 1) * np.clip((py - 765) / 30, 0, 1) * np.clip((925 - py) / 25, 0, 1)
-    w_bar = np.clip((py - 920) / 35, 0, 1)
-    ang_adj = w_fend * np.radians(5.5) + w_hl * np.radians(14.0)
+    # Keep the headlight mask and upper triple clamp strictly rigid under R20 (no mid-mask twist).
+    # Rotate only the front fender rigidly about (C, k) by +4.8 deg so it tracks z = 0 without warp,
+    # and level the fender's slight -3.6 deg roll about the X-axis so both wings match symmetrically.
+    # Remember py is ~62.5 mm lower than leveled ground-based y (fender sits at py ~ 700..812).
+    w_fend = (
+        np.clip((-418.0 - px) / 28.0, 0.0, 1.0)
+        * np.clip((816.0 - py) / 14.0, 0.0, 1.0)
+        * np.clip((py - 660.0) / 30.0, 0.0, 1.0)
+    )
+    ang_adj = w_fend * np.radians(4.8)
     ca, sa = np.cos(ang_adj)[:, None], np.sin(ang_adj)[:, None]
     vc = p_20 - C
     p_20 = C + vc * ca + np.cross(k, vc) * sa + (vc @ k)[:, None] * k * (1.0 - ca)
 
+    # Level fender roll about (y_ref=785, z=0) in p_20 space (+3.6 deg brings +z wing up to match -z wing)
+    roll_f = w_fend * np.radians(3.6)
+    cr, sr = np.cos(roll_f), np.sin(roll_f)
+    dy_f = p_20[:, 1] - 785.0
+    dz_f = p_20[:, 2].copy()
+    p_20[:, 1] = 785.0 + dy_f * cr + dz_f * sr
+    p_20[:, 2] = -dy_f * sr + dz_f * cr
+
+    # Center headlight mask & lenses cleanly about fork centerline z = 0 (-3.3 mm lateral shift, no twist)
+    w_mask_ctr = (
+        np.clip((-332.0 - px) / 26.0, 0.0, 1.0)
+        * np.clip((py - 806.0) / 10.0, 0.0, 1.0)
+        * np.clip((1015.0 - py) / 15.0, 0.0, 1.0)
+    )
+    p_20[:, 2] -= w_mask_ctr * 3.3
+
+    # Keep the handlebars at -10.2 deg while excluding the headlight mask and its top edge (px < -325).
     C_bar = np.array([-245.0, 935.0, 0.0])
+    w_bar = np.clip((py - 920.0) / 35.0, 0.0, 1.0) * (
+        np.clip((px + 318.0) / 28.0, 0.0, 1.0) + np.clip((py - 1012.0) / 10.0, 0.0, 1.0)
+    ).clip(0.0, 1.0)
     ang_b = w_bar * np.radians(-10.2)
     cb, sb = np.cos(ang_b)[:, None], np.sin(ang_b)[:, None]
     vb = p_20 - C_bar
@@ -114,6 +139,10 @@ def align_unsteer_level(sc):
         pass
     cf_v, sf_v = np.cos(ang_adj)[:, None], np.sin(ang_adj)[:, None]
     nf_v = nf_v * cf_v + np.cross(k, nf_v) * sf_v + (nf_v @ k)[:, None] * k * (1.0 - cf_v)
+    ny_f = nf_v[:, 1].copy()
+    nz_f = nf_v[:, 2].copy()
+    nf_v[:, 1] = ny_f * cr + nz_f * sr
+    nf_v[:, 2] = -ny_f * sr + nz_f * cr
     cb_v, sb_v = np.cos(ang_b)[:, None], np.sin(ang_b)[:, None]
     nf_v = nf_v * cb_v + np.cross(k, nf_v) * sb_v + (nf_v @ k)[:, None] * k * (1.0 - cb_v)
     nf_v = nf_v @ Rz.T
@@ -310,7 +339,7 @@ noname1_fork = ForkSpec(
     strip_frame_upper=True,
     upper_tube_mat=NONAME1_UPPER_BLUE,
     upper_tube_s_bot=26.0,
-    upper_tube_s_top=340.0,
+    upper_tube_s_top=532.0,
     upper_tube_r_out=25.5,
     seal_ring_mat=fh.ORANGE_ACCENT,
     solid_guard_mat=wheels.blackGuard,
@@ -332,11 +361,329 @@ def _pivot_yoke():
     return b.make("Swingarm")
 
 
+def _load_scan_rgb(sc):
+    """Load baseColor WebP from the source scan via Blender (returns HxWx3 uint8 and UV transform)."""
+    import tempfile
+    import bpy
+
+    img_meta = sc.gltf["images"][0]
+    view = sc.gltf["bufferViews"][img_meta["bufferView"]]
+    start = view.get("byteOffset", 0)
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "src.webp"
+        p.write_bytes(sc.binary[start : start + view["byteLength"]])
+        im = bpy.data.images.load(str(p))
+        im.colorspace_settings.name = "Non-Color"
+        w, h = im.size
+        buf = np.empty(w * h * 4, dtype="f")
+        im.pixels.foreach_get(buf)
+        bpy.data.images.remove(im)
+    # Blender image pixels are bottom-up; glTF UV v=0 is top row in PIL, flipud matches fleet_fork.py.
+    tex = np.flipud(buf.reshape(h, w, 4))[:, :, :3]
+    fmt = (
+        sc.gltf["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]
+        .get("extensions", {})
+        .get("KHR_texture_transform", {"offset": [0.0, 0.0], "scale": [1.0, 1.0]})
+    )
+    return tex, np.array(fmt["offset"], dtype=np.float64), np.array(fmt["scale"], dtype=np.float64)
+
+
+def _sample_face_luma(sc, tex, uv_off, uv_scale):
+    h, w, _ = tex.shape
+    f_uv = (sc.uv.astype(np.float64) / 65535.0)[sc.faces].mean(1)
+    u = (f_uv[:, 0] * uv_scale[0] + uv_off[0]) % 1.0
+    v = (f_uv[:, 1] * uv_scale[1] + uv_off[1]) % 1.0
+    px = np.clip((u * w).astype(int), 0, w - 1)
+    py = np.clip((v * h).astype(int), 0, h - 1)
+    rgb = tex[py, px]
+    return rgb, rgb.mean(1)
+
+
+def _make_cap_closure_mm(cx, cz, rx, rz, surf_coef, rings=12, segs=48):
+    """Smooth symmetric curved elliptical patch flush with the headlight mask top contour (scan mm).
+
+    surf_coef = (c0, c1, c2, c3) for y(x, z) = c0 + c1*(x-cx) + c2*(x-cx)^2 + c3*(z-cz)^2.
+    """
+    c0, c1, c2, c3 = surf_coef
+
+    def height(px, pz):
+        dx = px - cx
+        dz = pz - cz
+        return c0 + c1 * dx + c2 * dx * dx + c3 * dz * dz
+
+    def surf_grad(px, pz):
+        dx = px - cx
+        dz = pz - cz
+        return c1 + 2.0 * c2 * dx, 2.0 * c3 * dz
+
+    verts = []
+    norms = []
+    faces = []
+    verts.append([cx, height(cx, cz) + 0.6, cz])
+    gx0, gz0 = surf_grad(cx, cz)
+    n0 = np.array([-gx0, 1.0, -gz0], dtype=np.float64)
+    n0 /= np.linalg.norm(n0)
+    norms.append(n0)
+    for ir in range(1, rings + 1):
+        t = ir / rings
+        # Gentle +0.6 mm crown fading smoothly to exact 0.0 mm flush at the outer rim (no dip/crack).
+        dy = 0.6 * (1.0 - t * t)
+        dd_dt = -1.2 * t
+        for j in range(segs):
+            ang = 2.0 * np.pi * j / segs
+            ca, sa = np.cos(ang), np.sin(ang)
+            px = cx + rx * t * ca
+            pz = cz + rz * t * sa
+            py = height(px, pz) + dy
+            verts.append([px, py, pz])
+            gx, gz = surf_grad(px, pz)
+            nx = -gx - (dd_dt * ca / max(rx, 1.0))
+            nz = -gz - (dd_dt * sa / max(rz, 1.0))
+            nn = np.array([nx, 1.0, nz], dtype=np.float64)
+            nn /= np.linalg.norm(nn)
+            norms.append(nn)
+    # Center fan (CCW viewed from +Y -> outward +Y normal)
+    for j in range(segs):
+        jn = (j + 1) % segs
+        faces.append([0, 1 + jn, 1 + j])
+    # Concentric quad strips
+    for ir in range(1, rings):
+        a0 = 1 + (ir - 1) * segs
+        b0 = 1 + ir * segs
+        for j in range(segs):
+            jn = (j + 1) % segs
+            faces.append([a0 + j, a0 + jn, b0 + jn])
+            faces.append([a0 + j, b0 + jn, b0 + j])
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64), np.array(faces, dtype=np.int64)
+
+
+def pack_steering_with_cap_closed(packer, sc, steering_mask):
+    """Remove only the protruding black cap above the white headlight mask and close the top smoothly."""
+    tex, uv_off, uv_scale = _load_scan_rgb(sc)
+    rgb, lum = _sample_face_luma(sc, tex, uv_off, uv_scale)
+    fc = sc.points[sc.faces].mean(1)
+    fx, fy, fz = fc.T
+
+    # Cap footprint on the straightened & centered R20 headlight mask (scan mm):
+    # center (-338.5, -1.9) after -3.3 mm z-centering, radius ~40.5 mm, sitting on curved white top.
+    # Nearby cable arch sits cleanly above y=1080 and behind x=-296.
+    cx, cz = -338.5, -1.9
+    r_cap = np.hypot(fx - cx, fz - cz)
+
+    # Fit symmetric curved top contour y = c0 + c1*dx + c2*dx^2 + c3*dz^2 from white perimeter faces
+    m_peri = (
+        steering_mask
+        & (fx > -396.0)
+        & (fx < -302.0)
+        & (fy > 1014.0)
+        & (fy < 1046.0)
+        & (np.abs(fz) < 58.0)
+        & (lum > 0.68)
+        & (r_cap > 41.0)
+        & (r_cap < 64.0)
+    )
+    if np.count_nonzero(m_peri) >= 40:
+        dxp = fx[m_peri] - cx
+        dzp = fz[m_peri] - cz
+        A = np.column_stack([np.ones_like(dxp), dxp, dxp * dxp, dzp * dzp])
+        surf_coef, *_ = np.linalg.lstsq(A, fy[m_peri], rcond=None)
+        c0, c1, c2, c3 = (float(v) for v in surf_coef)
+        # Keep quadratic curvature gently bounded
+        c2 = float(np.clip(c2, -0.004, 0.004))
+        c3 = float(np.clip(c3, -0.002, 0.006))
+        surf_coef = (c0, c1, c2, c3)
+    else:
+        surf_coef = (1032.4, 0.2542, 0.0, 0.0022)
+    c0, c1, c2, c3 = surf_coef
+    y_pl = c0 + c1 * (fx - cx) + c2 * (fx - cx) ** 2 + c3 * (fz - cz) ** 2
+
+    # Select ONLY the protruding round black plastic cap (cylinder walls, rim ring, and top disk)
+    cap_body = (r_cap < 44.5) & (fy > y_pl + 0.8) & (fy < 1074.5)
+    cap_base = (r_cap < 43.0) & (fy > y_pl - 2.5) & (fy <= y_pl + 0.8) & (lum < 0.64)
+    cap_front_lip = (fx > -385.0) & (fx < -300.0) & (r_cap < 46.5) & (fy > y_pl + 2.0) & (fy < 1074.5) & (lum < 0.72)
+    drop_cap = steering_mask & (cap_body | cap_base | cap_front_lip)
+    cleaned_mask = steering_mask & ~drop_cap
+    print(
+        f"Head cap removed: {int(np.count_nonzero(drop_cap))} faces, "
+        f"top surface c=({c0:.2f},{c1:.4f},{c2:.5f},{c3:.5f})"
+    )
+
+    # Pick cleanest pure-white UV directly from the top of the headlight mask
+    m_white = (
+        cleaned_mask
+        & (fx > -396.0)
+        & (fx < -335.0)
+        & (fy > 1016.0)
+        & (fy < 1036.0)
+        & (np.abs(fz) < 48.0)
+        & (lum > 0.85)
+    )
+    if np.any(m_white):
+        w_idx = np.where(m_white)[0]
+        # Prefer bright neutral white (high luminance, low chroma)
+        chroma = rgb[w_idx].max(1) - rgb[w_idx].min(1)
+        best_f = w_idx[np.argmax(lum[w_idx] - 0.5 * chroma)]
+        white_uv = sc.uv[sc.faces[best_f, 0]]
+    else:
+        white_uv = np.array([239, 1467], dtype="<u2")
+
+    # Build smooth curved elliptical white patch flush with the mask top contour
+    p_verts, p_norms, p_faces = _make_cap_closure_mm(cx, cz, 43.0, 44.0, surf_coef)
+    p_pos = np.rint((p_verts - sc.origin) / sc.scale).clip(0, 65535).astype("<u2")
+    p_nrm = np.rint(p_norms * 127.0).clip(-127, 127).astype("i1")
+    p_uv = np.tile(white_uv, (len(p_verts), 1))
+
+    vs, idx = np.unique(sc.faces[cleaned_mask], return_inverse=True)
+    n_scan = len(vs)
+    all_pos = np.vstack([sc.pos[vs], p_pos])
+    all_nrm = np.vstack([sc.norm[vs], p_nrm])
+    all_uv = np.vstack([sc.uv[vs], p_uv])
+    all_idx = np.concatenate([idx.reshape(-1), (p_faces + n_scan).reshape(-1)])
+
+    attributes = dict(
+        POSITION=packer.attribute(
+            all_pos, "VEC3", 5123, min=all_pos.min(0).tolist(), max=all_pos.max(0).tolist()
+        ),
+        NORMAL=packer.attribute(all_nrm, "VEC3", 5120, normalized=True),
+        TEXCOORD_0=packer.attribute(all_uv, "VEC2", 5123, normalized=True),
+    )
+    if sc.tang is not None:
+        # Neutral orthogonal tangent for patch vertices
+        p_tan = np.tile(np.array([127, 0, 0, 127], dtype="i1"), (len(p_verts), 1))
+        all_tan = np.vstack([sc.tang[vs], p_tan])
+        attributes["TANGENT"] = packer.attribute(all_tan, "VEC4", 5120, normalized=True)
+
+    packer.add_mesh(
+        "Steering",
+        attributes,
+        [(0, all_idx)],
+        len(all_pos),
+        scale=sc.node["scale"],
+        translation=sc.node["translation"],
+    )
+
+
+def strip_distorted_upper_fork_tubes(sc, parts_dict):
+    """Remove Z-bent blue scan upper tubes, Z-trim, and orange smears between the triple clamps.
+
+    Preserves both orange triple clamps (s<378 and s>524), white headlight mask, ribbed side dials,
+    fasteners, cables, fender, and frame. Extended coaxial V3 blue outer tubes in ForkSeals
+    (s=26..532, u=0, z=+-89.5) replace both removed sections straight through the mask zone.
+    """
+    tex, uv_off, uv_scale = _load_scan_rgb(sc)
+    rgb, lum = _sample_face_luma(sc, tex, uv_off, uv_scale)
+    is_org = (rgb[:, 0] - rgb[:, 2] > 0.29) & (rgb[:, 0] > 0.55)
+    is_blu = rgb[:, 2] - rgb[:, 0] > 0.08
+    is_wht = lum > 0.70
+
+    fc = sc.points[sc.faces].mean(1)
+    norm = float(np.hypot(1.0, fork_slope))
+    ax = np.array([fork_slope, 1.0], dtype=np.float64) / norm
+    nx = np.array([1.0, -fork_slope], dtype=np.float64) / norm
+    p_seal = np.array(front, dtype=np.float64) + 26.0 * nx + 235.7 * ax
+    d = fc[:, :2] - p_seal
+    u = d @ nx
+    s = d @ ax
+    abs_z = np.abs(fc[:, 2])
+
+    # Between lower orange clamp (s~378) and upper orange clamp (s~524):
+    # strip distorted blue tubes, Z-shaped black side trim, and orange smear on the opposite tube,
+    # keeping white headlight mask / dial edges (u<-40 or white at |z|<78) and outer front cables.
+    in_mid_span = (s >= 378.0) & (s <= 524.0) & (abs_z >= 62.0) & (abs_z <= 128.0) & (u >= -40.0) & (u <= 58.0)
+    keep_mask_white = is_wht & (abs_z < 80.0) & (u < -28.0)
+    drop_mid = in_mid_span & ~keep_mask_white
+
+    # On the lower clamp band (s=324..376), keep the inner center bridge (|z|<64) and hide
+    # ragged outer scan clamp shells around both tubes where solid coaxial anodized orange
+    # annular collars will wrap cleanly inside ForkSeals.
+    in_lower_band = (s >= 322.0) & (s < 378.0) & (abs_z >= 62.0) & (abs_z <= 128.0) & (u >= -42.0) & (u <= 58.0)
+    drop_lower_shards = in_lower_band & (
+        ~is_org & (is_blu | (u >= 32.0) | ((abs_z >= 68.0) & (lum < 0.35)))
+        | (is_org & (abs_z >= 68.0) & (s >= 324.0) & (s <= 376.0) & (u >= -43.0) & (u <= 43.0))
+    )
+
+    drop = drop_mid | drop_lower_shards
+    # Also remove flat residual orange clamp edge strips stranded on Frame outside z=+-115
+    drop_frame_clamp_smear = (
+        (s >= 320.0) & (s <= 385.0) & (abs_z >= 114.0) & (abs_z <= 125.0) & (u >= -35.0) & (u <= 48.0)
+    )
+    removed_s = int(np.count_nonzero(parts_dict["Steering"] & drop))
+    removed_f = int(np.count_nonzero(parts_dict["Frame"] & (drop | drop_frame_clamp_smear)))
+    parts_dict["Steering"] &= ~drop
+    parts_dict["Frame"] &= ~(drop | drop_frame_clamp_smear)
+    print(f"Stripped distorted upper fork tubes: Steering={removed_s} Frame={removed_f}")
+
+
+def _add_lower_clamp_collars_to_seals(spec):
+    """Wrap fleet_fork._build_seals to include solid coaxial orange CNC lower-clamp collars inside ForkSeals."""
+    import fleet_fork as ff
+
+    orig_build_seals = ff._build_seals
+
+    def wrapped_build_seals(legs, sp, palette, p_seal, ax, nx):
+        b = wheels.Batch()
+        s0, s1 = 324.0, 376.0
+        length = s1 - s0
+        r_in = 25.3
+        r_out = 39.2
+        profile = [
+            (r_in, 0.0),
+            (r_out - 2.0, 0.0),
+            (r_out, 2.0),
+            (r_out, length - 2.0),
+            (r_out - 2.0, length),
+            (r_in, length),
+        ]
+        # Clean machined annular collar on each leg, coaxial with the V3 blue upper tube
+        for u_c, z_c, _ro, _ri in legs:
+            p0 = ff._to_mm(u_c, s0, z_c, p_seal, ax, nx)
+            p1 = ff._to_mm(u_c, s1, z_c, p_seal, ax, nx)
+            b.sweep(p0, p1, profile, fh.ORANGE_ACCENT, 64)
+        # Re-emit original ForkSeals mesh merged with both collars so everything stays in one node
+        mesh_orig, mats_orig = orig_build_seals(legs, sp, palette, p_seal, ax, nx)
+        # Append original ForkSeals polygons into the batch preserving material slots
+        mat_list = list(mats_orig)
+        if fh.ORANGE_ACCENT not in mat_list:
+            mat_list.append(fh.ORANGE_ACCENT)
+        orange_idx = mat_list.index(fh.ORANGE_ACCENT)
+        col_mesh, _ = b.make("LowerClampCollarsTmp")
+        import bmesh
+        import bpy
+
+        bm = bmesh.new()
+        bm.from_mesh(mesh_orig)
+        offset = len(bm.verts)
+        for v in col_mesh.vertices:
+            bm.verts.new(v.co)
+        bm.verts.ensure_lookup_table()
+        for poly in col_mesh.polygons:
+            f = bm.faces.new([bm.verts[offset + vi] for vi in poly.vertices])
+            f.material_index = orange_idx
+            f.smooth = True
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        bm.to_mesh(mesh_orig)
+        bm.free()
+        mesh_orig.update()
+        mesh_orig.calc_loop_triangles()
+        bpy.data.meshes.remove(col_mesh)
+        return mesh_orig, mat_list
+
+    return orig_build_seals, wrapped_build_seals
+
+
 def build(out_path=assets / "rigged/noname_1.glb"):
+    import fleet_fork as ff
+
     packer = RigPacker(scan)
-    print("Fork fit", build_fork(scan, parts, packer, noname1_wheels, noname1_fork, fh.NONAME1_PALETTE))
-    for name in ["Frame", "Steering"]:
-        packer.scan_piece(name, parts[name])
+    strip_distorted_upper_fork_tubes(scan, parts)
+    orig_seals, wrapped_seals = _add_lower_clamp_collars_to_seals(noname1_fork)
+    ff._build_seals = wrapped_seals
+    try:
+        print("Fork fit", build_fork(scan, parts, packer, noname1_wheels, noname1_fork, fh.NONAME1_PALETTE))
+    finally:
+        ff._build_seals = orig_seals
+    packer.scan_piece("Frame", parts["Frame"])
+    pack_steering_with_cap_closed(packer, scan, parts["Steering"])
     packer.hardware(*fh.finish(*_pivot_yoke(), fh.NONAME1_PALETTE), [0.0, -0.55, 0.0])
     rubber_id = rubber(packer)
     for prefix, center, bead, target, half, bore in [
