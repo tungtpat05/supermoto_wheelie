@@ -4,7 +4,25 @@ import { createServer } from 'vite';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PhysicsEngine } from '../src/game/PhysicsEngine.ts';
-import { usesManualGearbox, TICK } from '../src/game/ManualBike.ts';
+import { PINK_ID, usesManualGearbox, TICK } from '../src/game/ManualBike.ts';
+
+function verifyPinkTyre(mesh, radius) {
+  // Sample the support of the actual knobs over a complete revolution.
+  // The V3 positions are local to the axle in the GLB's XY plane.
+  const p = mesh.geometry.attributes.position;
+  const samples = [];
+  for (let i = 0; i < 360; i++) {
+    const angle = Math.PI * i / 180;
+    const x = Math.cos(angle), y = Math.sin(angle);
+    let reach = 0;
+    for (let j = 0; j < p.count; j++) {
+      reach = Math.max(reach, x * p.getX(j) + y * p.getY(j));
+    }
+    samples.push(reach);
+  }
+  const min = Math.min(...samples), max = Math.max(...samples);
+  assert.ok(max - min < .0035 && Math.abs(max - radius) < .0005, mesh.name + ' runout');
+}
 
 export async function verifyRiggedBike(
   bikeId,
@@ -44,6 +62,29 @@ export async function verifyRiggedBike(
       bike.updateMatrixWorld(true);
     };
     update(0);
+    if (bikeId === PINK_ID) {
+      verifyPinkTyre(find('FrontTyre'), .2979);
+      verifyPinkTyre(find('RearTyre'), .2793);
+      assert.ok(find('Swingarm').material.map && find('Slider').material.map);
+      assert.equal(find('ForkSeals').parent,rig.front.parent.parent);
+      assert.equal(find('Slider').parent,rig.front.parent);
+      const camera = new T.PerspectiveCamera();
+      for (const name of ['Steering','Frame']) {
+        const lod = find(name+'LOD');
+        assert.ok(lod.isLOD && lod.levels.length===2);
+        const near = find(name), far = find(name+'Far');
+        assert.ok(far.geometry.index.count < .5 * near.geometry.index.count);
+        for (const distance of [1, 8, 1]) {
+          lod.getWorldPosition(camera.position);
+          camera.position.z += distance;
+          camera.updateMatrixWorld();
+          lod.update(camera);
+          assert.equal(near.visible,distance===1);
+          assert.equal(far.visible,!near.visible);
+          assert.ok(near.matrixWorld.equals(far.matrixWorld));
+        }
+      }
+    }
     const chain = find('RearChain');
     const chainStart = chain.instanceMatrix.array.slice();
     for (const [side,wheel] of [['Front',rig.front],['Rear',rig.rear]]) {
@@ -98,7 +139,7 @@ export async function verifyRiggedBike(
         }
       }
     }
-    assert.ok(worst<.012,'Tyre contact error '+worst);
+    assert.ok(worst < (bikeId === PINK_ID ? .004 : .012),'Tyre contact error '+worst);
     p.reset();
     rig.reset();
     assert.deepEqual(chain.instanceMatrix.array,chainStart);

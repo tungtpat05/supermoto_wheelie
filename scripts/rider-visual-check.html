@@ -58,6 +58,9 @@ if(isRigged(requested) && params.get('focus')==='rear'){
   document.querySelector('#focus').value='rear';
   if(params.get('side')==='brake')side=-1;
 }
+if(requested===PINK_ID && params.get('focus')==='front'){
+  document.querySelector('#focus').value='front';
+}
 // Match the game lighting when inspecting metal finishes on rigged bikes.
 let reflections;
 function lightBike(rigged){

@@ -280,6 +280,7 @@ def assembly(
     fork_slope=0.505,
     chain_x_m=0.059,
     stanchions_on_slider=False,
+    prepare_scene=None,
 ):
     import bpy
 
@@ -327,6 +328,8 @@ def assembly(
         joint(prefix + "Wheel", center, children, parent)
     rear_rel_m = (0.0, (rear[1] - arm_pivot[1]) / 1000, -(rear[0] - arm_pivot[0]) / 1000)
     chain_assembly(scene, arm, root, rear_rel_m, chain_x_m)
+    if prepare_scene:
+        prepare_scene(scene)
     bpy.ops.file.pack_all()
     out = Path(blend_out)
     out.parent.mkdir(parents=True, exist_ok=True)

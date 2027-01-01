@@ -1,17 +1,23 @@
 """Run blender -b --factory-startup --python-exit-code 1 -P scripts/rig-pink23.py
 Requires Node and the project dependencies for the editable chain.
 Split the fused Pink Thunder 23 (YZ250 2-stroke) scan in millimetres, preserve
-quantized attributes and WebP maps, and attach shared V2 CNC running gear with pink accents.
+quantized attributes and WebP maps, and rebuild V3 suspension, wheels and factory finishes.
 """
 
-from pathlib import Path
+import subprocess
 import sys
+from pathlib import Path
+
 import numpy as np
 
 root = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "scripts"))
 import bike_wheels as wheels
+from pink_fork import build_fork
+from pink_hardware import finish
+from pink_hardware import rim as rolled_rim
+from pink_tyres import rubber, tyre
 from rig_common import GlbScan, RigPacker, assembly
 
 assets = root / "src/assets/glbmodel"
@@ -84,52 +90,86 @@ split(
     | (y > 930),
 )
 # Sweep leftover interior spoke wraps & non-tyre front fender/hose underside so zero slivers remain on Frame.
-split("WheelInteriorDiscard", (((rf < 224) | (rr < 196)) & (width < 56)) | ((x > -565) & (x < -515) & (y > 575) & (y < 605) & (z > 18)))
+split(
+    "WheelInteriorDiscard",
+    (((rf < 224) | (rr < 196)) & (width < 56))
+    | ((x > -565) & (x < -515) & (y > 575) & (y < 605) & (z > 18)),
+)
 split("Frame", free)
 
-parts["RearRim"] &= (rr > 201) | ((rr > 195) & (width > 22) & (width < 34))
-parts["FrontRim"] &= (rf > 228) | ((rf > 222) & (width > 22) & (width < 34))
-# Discard mudflap & lower chain guide bleed from RearTyre so zero fragments rotate with the rear wheel.
-parts["RearTyre"] &= ~(
-    ((x < 448) & (y > 315) & (y < 438) & ((rr > 282) | ((rr > 276) & (width > 44))))
-    | ((x > 395) & (x < 495) & (abs(y - (-0.355 * x + 423)) < 16) & (z > 44) & (z < 84))
+# Keep the actual painted beam (both sides), including the GOOD VIBES UVs.
+# V2 replaced ~350 mm of it with flat stock. Only replace the fused axle boss.
+arm_top = 405 - 0.326 * (x - 400) + np.where(z > 0, 9, 2)
+arm_bottom = 328 - 0.18 * (x - 400) - np.where(z > 0, 11, 3)
+beam = (
+    (x > 245)
+    & (x < 614)
+    & (width > 82)
+    & (width < 126)
+    & (y > arm_bottom)
+    & (y < np.minimum(arm_top, 434))
 )
-parts["Swingarm"] &= x < 335
+parts["Frame"] &= ~beam
+parts["Swingarm"] = beam
+# Clear old brake line/chain bridges at the rotating tyre boundary.
+parts["Frame"] &= ~((rr < 288) & (width < 55) & (x > 390) & (y < 569))
+parts["Frame"] &= ~((x > 315) & (x < 331) & (y > 330) & (y < 348) & (z > 31) & (z < 47))
+# The wide clamp cheeks and trailing pink fender were clipped onto Frame.
+# Limit the flood fill to the nose. Only transfer islands with no connection
+# to the chassis; co-located UV splits count as one vertex.
+upper = (
+    parts["Frame"]
+    & (x < -310)
+    & (y > 770)
+    & (width < np.where(y > 844, 135, 126))
+    & (abs(fork) < np.where(y > 844, 75, 50))
+)
+parts["Steering"] |= upper
+parts["Frame"] &= ~upper
+shroud = parts["Steering"] & (fork > 80) & (y > 770) & (y < 860) & (width > 60)
+parts["Frame"] |= shroud
+parts["Steering"] &= ~shroud
+
+
+def attach_fender():
+    candidates = np.flatnonzero(parts["Frame"] & (x < -205) & (y > 495))
+    faces = scan.faces[candidates]
+    pos = scan.pos[faces].astype(np.uint64)
+    key = pos[:, :, 0] + (pos[:, :, 1] << 16) + (pos[:, :, 2] << 32)
+    unique, idx = np.unique(key, return_inverse=True)
+    idx = idx.reshape(-1, 3)
+    rooted = np.zeros(len(unique), bool)
+    rooted[idx[(x[candidates] > -220) | (y[candidates] < 515)]] = True
+    while True:
+        touching = rooted[idx].any(1)
+        if np.all(rooted[idx[touching]]):
+            break
+        rooted[idx[touching]] = True
+    moving = candidates[~touching]
+    assert np.all((x[moving] < -228) & (width[moving] < 68)), "Unexpected disconnected chassis part"
+    parts["Frame"][moving] = False
+    parts["Steering"][moving] = True
+
+
 dx, dy = x - front[0], y - front[1]
-parts["Slider"] &= (fork < 0) & (t_guard < 0) & np.where(
-    z > 0, dy + fork_slope * (dx - 35.8) > 58, dy > 28
+parts["Slider"] &= (
+    (fork < 0) & (t_guard < 0) & np.where(z > 0, dy + fork_slope * (dx - 35.8) > 58, dy > 28)
 )
 
 
-def deform_slider(vs, _vertices):
-    center = np.array([*front, 0])
-    q = scan.points[vs] - center
-    dx_v, dy_v, dz_v = q.T
-    denom = np.hypot(1, fork_slope)
-    u = (dx_v - 35.8 - fork_slope * dy_v) / denom
-    t = (dy_v + fork_slope * (dx_v - 35.8)) / denom
-    wt = np.where((dz_v > 0) & (u < 52), np.clip((89 - t) / 21, 0, 1), 0)
-    change = wt * np.clip(1 - 26 / np.maximum(0.01, np.hypot(u, dz_v - 90.9)), 0, 1)
-    dx_v -= u * change / denom
-    dy_v += fork_slope * u * change / denom
-    dz_v += (90.9 - dz_v) * change
-    dz_v += np.where(
-        dz_v > 0, np.maximum(68 - dz_v, 0) * np.clip((156 - np.hypot(dx_v, dy_v)) / 26, 0, 1), 0
-    )
-    return np.rint((q + center - scan.origin) / scan.scale).astype("<u2")
+def axle_x(x):
+    # Compress the stock billet's long front section into the joint under the decal.
+    return x if x >= -56 else -56 + (x + 56) * 0.111
 
 
 def pink_swingarm_section(pos_x, sign):
-    t = min(1.0, max(0.0, (-pos_x - 30) / 320))
-    outer = 104.0 + 15.0 * t
-    inner = max(72 if sign > 0 else 65, outer - 29)
-    if pos_x < -150:
-        top, bottom = 91.5 - 0.265 * (pos_x + 150), 12.0 - 0.205 * (pos_x + 150)
-    else:
-        top, bottom = 31.0 - 0.405 * pos_x, -16.0 - 0.185 * pos_x
-    if pos_x > 20:
-        top, bottom = {21: (22, -23), 26: (19, -20), 30: (16, -17), 32: (12, -13)}[pos_x]
-    return top, bottom, outer, inner
+    x = axle_x(pos_x)
+    top = 25 - 0.325 * x + (3 if sign > 0 else 0)
+    bottom = -16 - 0.18 * x - (4 if sign > 0 else 0)
+    if x > 20:
+        top, bottom = {21: (20, -21), 26: (17, -18), 30: (14, -15), 32: (11, -11)}[pos_x]
+    outer = 104 + min(1, max(0, (-x - 55) / 17)) * 1.9
+    return top, bottom, outer, outer - 27
 
 
 pink_wheels = wheels.WheelSpec(
@@ -149,31 +189,77 @@ pink_wheels = wheels.WheelSpec(
     front_hose_pts=((98, 31, 78), (94, 66, 85), (89, 102, 88)),
     front_hose_clip0=((98, 31, 78), (95, 46, 82)),
     front_hose_clip1=((91, 85, 87), (88, 105, 88)),
-    rear_hose_pts=((-147, 46, -80), (-245, 76, -80)),
+    rear_hose_pts=((-137, 69, -93), (-340, 133, -94)),
     swingarm_section=pink_swingarm_section,
 )
 
 
+def pack_detail_levels(packer, name):
+    # Only the scanned chassis and steering group use reduced LODs. The
+    # mechanical interfaces, tyre tread and hardware keep the same geometry.
+    vs, idx = np.unique(scan.faces[parts[name]], return_inverse=True)
+    raw = scan.points[vs].astype("<f4").tobytes()
+    attributes = np.column_stack((scan.norm[vs] / 127, scan.uv[vs] / 4095))
+    raw += attributes.astype("<f4").tobytes() + idx.astype("<u4").tobytes()
+    data = subprocess.check_output(
+        ["node", str(root / "scripts/pink_lod.mjs"), str(len(vs))], input=raw, cwd=root
+    )
+    stream = np.frombuffer(data, dtype="<u4")
+    for suffix in ("", "Far"):
+        count = int(stream[0])
+        ids, faces = np.unique(stream[1 : 1 + count], return_inverse=True)
+        stream = stream[count + 1 :]
+        keep = vs[ids]
+        pos = scan.pos[keep]
+        print(name + suffix, count // 3, "triangles")
+        attrs = {
+            "POSITION": packer.attribute(
+                pos, "VEC3", 5123, min=pos.min(0).tolist(), max=pos.max(0).tolist()
+            ),
+            "NORMAL": packer.attribute(scan.norm[keep], "VEC3", 5120, normalized=True),
+            "TEXCOORD_0": packer.attribute(scan.uv[keep], "VEC2", 5123, normalized=True),
+        }
+        packer.add_mesh(
+            name + suffix,
+            attrs,
+            [(0, faces)],
+            len(pos),
+            scale=scan.node["scale"],
+            translation=scan.node["translation"],
+        )
+
+
+def prepare_scene(scene):
+    import bpy
+
+    # The editable file only needs one instance of the frame and bars.
+    for name in ("FrameFar", "SteeringFar"):
+        bpy.data.objects.remove(scene.objects[name], do_unlink=True)
+    seals = scene.objects["ForkSeals"]
+    seals.parent = scene.objects["Headstock"]
+    seals.matrix_parent_inverse = seals.parent.matrix_world.inverted()
+
+
 def build(out_path=assets / "rigged/pink_thunder_23.glb"):
     packer = RigPacker(scan)
-    for name in [
-        "Frame",
-        "Steering",
-        "Slider",
-        "Swingarm",
-        "FrontTyre",
-        "RearTyre",
-        "FrontRim",
-        "RearRim",
-    ]:
-        packer.scan_piece(
-            name,
-            parts[name],
-            deform=deform_slider if name == "Slider" else None,
-        )
+    print("Fork fit", build_fork(scan, parts, packer, pink_wheels))
+    attach_fender()
+    for name in ["Frame", "Steering"]:
+        pack_detail_levels(packer, name)
+    packer.scan_piece("Swingarm", parts["Swingarm"])
+    rubber_id = rubber(packer)
     for prefix, center in [("Front", front), ("Rear", rear)]:
+        origin = [center[0] * 0.001, center[1] * 0.001 - 0.55, 0]
+        tyre(packer, prefix, center, rubber_id)
+        packer.hardware(*rolled_rim(prefix), origin)
         for part, materials in wheels.wheel_parts(prefix, pink_wheels):
-            packer.hardware(part, materials, [center[0] * 0.001, center[1] * 0.001 - 0.55, 0])
+            if part.name.startswith("FrontGuardCuff"):
+                continue
+            if part.name == "RearAxle":
+                for vert in part.vertices:
+                    vert.co.x = axle_x(vert.co.x * 1000) * 0.001
+                part.update()
+            packer.hardware(*finish(part, materials), origin)
         half_w = 98 if prefix == "Front" else 90
         packer.lathe(
             prefix + "Spindle",
@@ -182,22 +268,13 @@ def build(out_path=assets / "rigged/pink_thunder_23.glb"):
             wheels.steel,
         )
     packer.hardware(*wheels.chain_link(), [0, 0, 0])
-    for side, z_pos in [("Left", 90.9), ("Right", -90.9)]:
-        packer.lathe(
-            side + "Stanchion",
-            [-531.8, 475, z_pos],
-            [(19.5, -180), (19.5, 180), (15.5, 180), (15.5, -180)],
-            wheels.steel,
-            32,
-            fork_slope,
-        )
     return packer.write(out_path)
 
 
 if __name__ == "__main__":
     assembly(
         build(),
-        root / "artifacts/ktm/game/PINK23-V2.blend",
+        root / "artifacts/pink-v3/PINK23-V3.blend",
         root,
         (-342, 860),
         front,
@@ -205,4 +282,5 @@ if __name__ == "__main__":
         rear,
         fork_slope=fork_slope,
         stanchions_on_slider=True,
+        prepare_scene=prepare_scene,
     )

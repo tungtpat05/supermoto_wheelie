@@ -52,6 +52,23 @@ function pivot(root: T.Object3D, parent: T.Group, name: string, point: T.Vector3
   return joint;
 }
 
+/** The V3 GLB keeps both chassis meshes in scan space. Reparent them as
+ * one LOD so suspension and steering remain identical across the switch. */
+function addPinkLod(root: T.Object3D, name: 'Frame' | 'Steering') {
+  const near = root.getObjectByName(name);
+  const far = root.getObjectByName(name + 'Far');
+  if (!near?.parent || !far) throw new Error('Missing Pink V3 detail level for ' + name);
+  const lod = new T.LOD();
+  lod.name = name + 'LOD';
+  near.parent.add(lod);
+  far.position.copy(near.position);
+  far.quaternion.copy(near.quaternion);
+  far.scale.copy(near.scale);
+  far.visible = false;
+  lod.addLevel(near, 0);
+  lod.addLevel(far, 3.6, .12);
+}
+
 /** The origin of the physics path is the rear axle projected onto the surface. */
 export class BikeRig {
   readonly front: T.Group;
@@ -77,7 +94,16 @@ export class BikeRig {
     const config = getRiderConfig(bikeId);
     this.barEnds = [new V(...config.leftHandlebar), new V(...config.rightHandlebar)];
     this.grips = this.barEnds.map(v => v.clone());
-    this.stem = pivot(root, body, 'Steering', STEM);
+    if (bikeId === PINK_ID) {
+      addPinkLod(root, 'Frame');
+      addPinkLod(root, 'Steering');
+    }
+    this.stem = pivot(root, body, bikeId === PINK_ID ? 'SteeringLOD' : 'Steering', STEM);
+    if (bikeId === PINK_ID) {
+      const seals = root.getObjectByName('ForkSeals');
+      if (!seals) throw new Error('Missing Pink V3 fork seals');
+      this.stem.attach(seals);
+    }
     this.slider = pivot(root, this.stem, 'Slider', new V());
     this.front = pivot(root, this.slider, 'FrontTyre', FRONT.clone().sub(STEM));
     this.arm = pivot(root, body, 'Swingarm', PIVOT);
